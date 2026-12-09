@@ -1,8 +1,33 @@
 {
-  "name": "@local/mimo-proxy-panel",
+  "name": "@tianxuan0830/dsh-mimo-proxy-panel",
   "version": "1.0.0",
-  "private": true,
   "type": "module",
+  "license": "MIT",
+  "publishConfig": { "access": "public" },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Tianxuan0830/dsh-mimo-proxy-panel.git"
+  },
+  "homepage": "https://github.com/Tianxuan0830/dsh-mimo-proxy-panel#readme",
+  "bugs": {
+    "url": "https://github.com/Tianxuan0830/dsh-mimo-proxy-panel/issues"
+  },
+  "keywords": [
+    "dsh",
+    "deepseek-harness",
+    "deepseek",
+    "mimo",
+    "xiaomi",
+    "tts",
+    "asr",
+    "speech",
+    "openai",
+    "openai-compatible",
+    "proxy",
+    "settings-page",
+    "cordis",
+    "plugin"
+  ],
   "description": "Settings page that supervises the local MiMo OpenAI-compatible proxy: reachability, health, models, start/stop, a TTS smoke test, and an editor for the API key, upstream, port and the per-model TTS inputs with their usage guides.",
   "exports": {
     ".": "./index.js",
