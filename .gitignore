@@ -1,0 +1,19 @@
+# 依赖
+node_modules/
+
+# 运行时配置与密钥（绝不入库）
+.env
+.env.*
+!.env.example
+panel.json
+
+# 用户语音样本（隐私）
+voice-sample.wav
+*.wav
+*.mp3
+
+# 日志与临时文件
+*.log
+.tmp-*
+.DS_Store
+Thumbs.db
