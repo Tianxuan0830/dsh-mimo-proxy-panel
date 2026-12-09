@@ -97,9 +97,9 @@ mimo-openai-proxy（127.0.0.1:8787）
 
 ```powershell
 # DSH 设置 → 插件 → 安装 Bundle，填入包名：
-@tianxuan0830/dsh-mimo-proxy-panel
+@tianxuan/dsh-mimo-proxy-panel
 # 等价于在 profile 中执行（desktop 为例）：
-#   plugin_manager install_bundle "@tianxuan0830/dsh-mimo-proxy-panel"
+#   plugin_manager install_bundle "@tianxuan/dsh-mimo-proxy-panel"
 ```
 
 安装器会自动完成依赖落盘、bundle 注册与启用，重载后即可在设置页看到分区。
@@ -110,10 +110,10 @@ mimo-openai-proxy（127.0.0.1:8787）
 # 1. 安装到 DSH profile（desktop 为例）
 $profile = "$env:USERPROFILE\.dsh\profiles\desktop"
 Set-Location $profile
-npm install @tianxuan0830/dsh-mimo-proxy-panel   # 或 pnpm add
+npm install @tianxuan/dsh-mimo-proxy-panel   # 或 pnpm add
 
 # 2. 在 profile 的 package.json 中加入 bundles 声明（dsh.profile.bundles 数组）：
-#      "@tianxuan0830/dsh-mimo-proxy-panel"
+#      "@tianxuan/dsh-mimo-proxy-panel"
 
 # 3. 重载插件（设置 → 插件 → 重载）或重启 DeepSeek Harness
 ```
@@ -125,7 +125,7 @@ git clone https://github.com/Tianxuan0830/dsh-mimo-proxy-panel.git
 cd dsh-mimo-proxy-panel
 
 # 在 profile 的 package.json dependencies 加入：
-#   "@tianxuan0830/dsh-mimo-proxy-panel": "link:D:/你的路径/dsh-mimo-proxy-panel"
+#   "@tianxuan/dsh-mimo-proxy-panel": "link:D:/你的路径/dsh-mimo-proxy-panel"
 # 或直接创建符号链接：
 $profile = "$env:USERPROFILE\.dsh\profiles\desktop"
 New-Item -ItemType SymbolicLink `
@@ -135,7 +135,7 @@ New-Item -ItemType SymbolicLink `
 
 代理目录默认取 `D:\接受\Deepseek Work\mimo-openai-proxy`，可用环境变量 `MIMO_PROXY_DIR` 覆盖；`MIMO_PROXY_PORT` 可覆盖 `.env` 中的端口。
 
-**English:** Prerequisite: a running [`mimo-openai-proxy`](../mimo-openai-proxy). Recommended: install the bundle `@tianxuan0830/dsh-mimo-proxy-panel` from npm through DSH's plugin manager (or `npm install` it into your profile and list it in `dsh.profile.bundles`); clone-and-link works for development. `MIMO_PROXY_DIR` / `MIMO_PROXY_PORT` override the proxy location and port.
+**English:** Prerequisite: a running [`mimo-openai-proxy`](../mimo-openai-proxy). Recommended: install the bundle `@tianxuan/dsh-mimo-proxy-panel` from npm through DSH's plugin manager (or `npm install` it into your profile and list it in `dsh.profile.bundles`); clone-and-link works for development. `MIMO_PROXY_DIR` / `MIMO_PROXY_PORT` override the proxy location and port.
 
 ---
 
@@ -162,7 +162,7 @@ New-Item -ItemType SymbolicLink `
 | 2026-12-09 | **ASR 接入**：注册 `mimo-proxy-asr` 到 DSH 语音输入并设为默认识别器 | Registered `mimo-proxy-asr` into DSH voice input as the default provider |
 | 2026-12-09 | **TTS 界面重做**：按三模型动态切换输入界面 + 每模型使用说明 | Per-model dynamic TTS inputs with usage guides |
 | 2026-12-09 | **发布 v1.0.0**：建立 GitHub 仓库，补齐 README / CHANGELOG / Release | Published v1.0.0 with README, CHANGELOG and GitHub Release |
-| 2026-12-09 | **发布 npm**：`@tianxuan0830/dsh-mimo-proxy-panel`（MIT），改名同步本地 profile | Published `@tianxuan0830/dsh-mimo-proxy-panel` to npm (MIT), renamed local profile link |
+| 2026-12-09 | **发布 npm**：`@tianxuan/dsh-mimo-proxy-panel`（MIT），改名同步本地 profile | Published `@tianxuan/dsh-mimo-proxy-panel` to npm (MIT), renamed local profile link |
 
 > 完整变更记录见 [CHANGELOG.md](CHANGELOG.md)。Complete changes: see [CHANGELOG.md](CHANGELOG.md).
 

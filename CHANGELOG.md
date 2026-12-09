@@ -28,8 +28,8 @@ First public release with the full DSH voice pipeline.
   - *Per-model `/v1/audio/speech` smoke test reporting status, elapsed time and bytes, with local refusal hints for missing model-specific inputs.*
 - **发布文档**：中文为主、英文为辅的 README（简介/功能/架构/安装/使用/更新历程）、本更新日志、Release 与分阶段提交历史。
   - *README (Chinese-primary with English summaries), this changelog, a GitHub Release and staged commit history.*
-- **npm 发布**：包名 `@tianxuan0830/dsh-mimo-proxy-panel`（MIT 许可，`publishConfig.access=public`），支持经插件管理器或 `npm install` 一键安装；包名由 `@local/mimo-proxy-panel` 统一改名，本地 profile 依赖与 bundle 声明同步迁移。
-  - *Published to npm as `@tianxuan0830/dsh-mimo-proxy-panel` (MIT, public access) for one-line installs; renamed from `@local/mimo-proxy-panel` with the local profile dependency migrated in lockstep.*
+- **npm 发布**：包名 `@tianxuan/dsh-mimo-proxy-panel`（MIT 许可，`publishConfig.access=public`），支持经插件管理器或 `npm install` 一键安装；包名由 `@local/mimo-proxy-panel` 统一改名，本地 profile 依赖与 bundle 声明同步迁移。
+  - *Published to npm as `@tianxuan/dsh-mimo-proxy-panel` (MIT, public access) for one-line installs; renamed from `@local/mimo-proxy-panel` with the local profile dependency migrated in lockstep.*
 
 ### 修复 / Fixed
 
