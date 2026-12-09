@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "MiMo voice proxy",
+    "description": "Settings page that supervises the local OpenAI-compatible proxy wrapping the Xiaomi MiMo ASR and TTS models: reachability, health, model list, start/stop, a TTS smoke test, and an editor for the API key, upstream and port. Its TTS section switches its inputs per selected model (preset voice / voice clone / voice design) and carries a per-model customization guide.",
+    "detail": "docs/DETAIL.md"
+  }
+}
