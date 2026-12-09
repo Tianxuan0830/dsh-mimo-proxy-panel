@@ -1,0 +1,1211 @@
+/**
+ * MiMo proxy panel — Client half.
+ *
+ * One settings page that supervises the local OpenAI-compatible proxy the
+ * Host half owns: live state plus an editable configuration card. Every read
+ * and action goes to the same-origin `/mimo-proxy/*` routes, so the browser
+ * never talks to the proxy cross-origin and no CORS or credential handling
+ * exists here.
+ *
+ * The page renders its own theme-token styles as a React child, so unmounting
+ * the section removes them with it; no stylesheet outlives the contribution.
+ */
+
+window.__ModuleLoader__.load({
+  id: '@local/mimo-proxy-panel',
+  factory(require) {
+    const React = require('react');
+    const h = React.createElement;
+    const { useCallback, useEffect, useState } = React;
+
+    /** Locale namespace owned by this plugin. */
+    const NS = 'settings.mimoProxy';
+    /** Same-origin route prefix the Host half claims. */
+    const ROUTE = '/mimo-proxy';
+    /** Section key: also the id its navigation icon is addressed by. */
+    const SECTION_ID = 'mimo-proxy';
+
+    /**
+     * The preset voice table from the MiMo TTS manual (chapter 4.5), kept
+     * locally so the voice picker stays useful while the proxy is offline;
+     * a live `/v1/audio/voices` list is merged over it when reachable.
+     * `lang` is a locale code, `gender` an `f`/`m`/'' marker.
+     */
+    const PRESET_VOICES = [
+      { id: 'mimo_default', lang: 'cluster', gender: '' },
+      { id: '冰糖', lang: 'zh', gender: 'f' },
+      { id: '茉莉', lang: 'zh', gender: 'f' },
+      { id: '苏打', lang: 'zh', gender: 'm' },
+      { id: '白桦', lang: 'zh', gender: 'm' },
+      { id: 'Mia', lang: 'en', gender: 'f' },
+      { id: 'Chloe', lang: 'en', gender: 'f' },
+      { id: 'Milo', lang: 'en', gender: 'm' },
+      { id: 'Dean', lang: 'en', gender: 'm' },
+    ];
+
+    /** The three model ids the proxy accepts, in manual order. */
+    const TTS_MODEL_IDS = ['mimo-v2.5-tts', 'mimo-v2.5-tts-voiceclone', 'mimo-v2.5-tts-voicedesign'];
+
+    /** English copy for the page and for the Host's result codes. */
+    const en = {
+      nav: 'MiMo proxy',
+      title: 'MiMo voice proxy',
+      intro: 'Supervises the local OpenAI-compatible proxy that wraps the Xiaomi MiMo ASR and TTS models. The page reads it through this Harness, never across origins.',
+      address: 'Address',
+      state: 'State',
+      running: 'Running',
+      stopped: 'Not running',
+      managed: 'Started by this page',
+      unmanaged: 'Running outside this page',
+      health: 'Health',
+      healthUnknown: 'No health response',
+      healthUnreachable: 'Unreachable',
+      apiKey: 'API key',
+      keyConfigured: 'configured',
+      keyMissing: 'missing',
+      uptime: 'Uptime',
+      models: 'Models',
+      noModels: 'The proxy reported no models.',
+      start: 'Start proxy',
+      stop: 'Stop proxy',
+      ttsTest: 'Test TTS',
+      refresh: 'Refresh',
+      busyStart: 'Starting…',
+      busyStop: 'Stopping…',
+      busyTts: 'Sending a test phrase…',
+      busyRefresh: 'Refreshing…',
+      ttsOk: 'TTS test passed: HTTP {status}, {ms} ms, {bytes} bytes.',
+      ttsFailed: 'TTS test failed: HTTP {status}.',
+      ttsError: 'TTS test failed: {error}',
+      noticeStart: 'Proxy started.',
+      noticeStop: 'Proxy stopped.',
+      noticeFailed: 'The proxy refused this action: {code}',
+      loadFailed: 'Could not read the proxy state: {error}',
+      configTitle: 'Configuration',
+      configIntro: 'Stored in the proxy directory: the proxy settings edit .env, the TTS defaults edit panel.json.',
+      groupProxy: 'Proxy settings',
+      groupTts: 'TTS model input',
+      labelBaseUrl: 'Upstream base URL',
+      labelPort: 'Port',
+      labelTimeout: 'Timeout (ms)',
+      labelVerbose: 'Verbose logging',
+      labelModel: 'Model',
+      labelVoice: 'Voice',
+      labelSpeed: 'Speed',
+      labelFormat: 'Format',
+      labelTestText: 'Text to synthesize',
+      verboseOff: 'Off',
+      verboseOn: 'On',
+      showKey: 'Show',
+      hideKey: 'Hide',
+      save: 'Save',
+      busySave: 'Saving…',
+      savedNow: 'Configuration saved.',
+      savedNeedsRestart: 'Configuration saved. Restart the proxy to apply it.',
+      savedRestarted: 'Configuration saved; the proxy restarted and picked it up.',
+      restartFailed: 'Configuration saved, but the restart failed: {code}',
+      configRejected: 'The configuration was rejected: {code}',
+      saveFailed: 'Saving failed: {error}',
+      configLoadFailed: 'Could not read the configuration: {error}',
+      voicesOffline: 'Start the proxy to load the live voice presets; the built-in table is used meanwhile.',
+      restartHint: 'Changes to the key, upstream, port or timeout apply after a proxy restart.',
+      codeStarted: 'it started',
+      codeStopped: 'it stopped',
+      'codePort-in-use': 'the port already belongs to another process',
+      'codeAlready-running': 'it is already running',
+      'codeScript-missing': 'server.mjs is missing from the proxy directory',
+      'codeSpawn-failed': 'the process could not be spawned',
+      'codeExited': 'the process exited right away',
+      'codeTimeout': 'it did not open the port in time',
+      'codeNot-managed': 'that process was not started by this page',
+      'codeNot-running': 'the proxy is not running',
+      'codeBad-body': 'the request body was rejected',
+      'codeBad-value': 'the {key} value was rejected',
+      'codeInternal': 'the Host reported an internal error',
+      'codeNot-found': 'the route was not found',
+      codeUnknown: 'unexpected reply {code}',
+      inputTitle: 'Voice input',
+      inputIntro: 'Sets what the Harness dictate button uses: recognition engine, language hint and transcription style, persisted through the Harness speech service. The MiMo proxy engine needs the proxy below running.',
+      labelLanguage: 'Language',
+      labelAsrPrompt: 'Transcription hint',
+      asrPromptPlaceholder: 'Optional style hint forwarded to MiMo, e.g. “Use technical terms.”',
+      langAuto: 'Auto detect',
+      langZh: 'Chinese',
+      langEn: 'English',
+      voiceDesignLabel: 'Voice design description',
+      voiceDesignHint: 'Used by mimo-v2.5-tts-voicedesign as the voice description; 1–4 natural sentences.',
+      voiceCloneTitle: 'Voice-cloning reference audio',
+      uploadSample: 'Upload WAV',
+      deleteSample: 'Delete',
+      sampleMissing: 'No reference audio stored yet.',
+      sampleStored: 'Stored: {name} ({bytes} bytes)',
+      sampleSaved: 'Reference audio saved ({seconds}s).',
+      sampleDeleted: 'Reference audio deleted.',
+      sampleTooLarge: 'The reference WAV must be 10 MB or smaller.',
+      sampleBadFile: 'That file could not be read: {error}',
+      runTranscript: 'Transcribe a recording',
+      chooseRecording: 'Choose WAV',
+      busyTranscript: 'Transcribing…',
+      busySample: 'Saving reference audio…',
+      transcriptOk: 'Transcribed in {ms} ms from {seconds}s of audio: {text}',
+      transcriptEmpty: 'Transcribed in {ms} ms, but the model heard no speech.',
+      transcriptFailed: 'Transcription failed: {error}',
+      notRunning: 'Start the proxy to use voice input.',
+      noFileChosen: 'Choose a WAV file first.',
+      inputSaved: 'Voice input settings saved.',
+      inputSaveFailed: 'Saving voice input settings failed: {error}',
+      inputProxyDown: 'The proxy is not running; dictation and tests will fail until it starts.',
+      labelProvider: 'Recognition engine',
+      noSpeechService: 'The speech service is not mounted; enable the voice input bundle to dictate.',
+      providerMissing: 'The saved default engine is not registered right now — pick one and save to repair it.',
+      speechSaved: 'Voice input defaults saved.',
+      speechSaveFailed: 'Saving voice input defaults failed: {error}',
+      labelInstructions: 'Style instructions (optional)',
+      instructionsPlaceholder: 'Natural-language style, mood or pace hint carried to MiMo as the user message; never spoken aloud. e.g. “Calm and gentle, slightly slower.”',
+      labelOptimize: 'Smart text preview',
+      optimizeHint: 'Let voicedesign polish (or generate) the utterance text before speaking; the test phrase can stay a rough draft.',
+      labelGuide: 'How this model is customized',
+      guideTts: 'Preset-voice synthesis with real streaming and a singing mode.\n· Style instructions: natural language in the field above; they are never spoken aloud.\n· Inline tags inside the test phrase: (happy)Great!, (sing)lyrics, [speed up], (tense, deep breath).\n· Director mode: describe role / scene / guidance as three parts.\n· Speed 0.25–4 is translated into a natural-language hint.\nDoes not support voice design or voice cloning.',
+      guideClone: '· Upload a few clear seconds of reference audio (WAV/MP3, ≤10 MB); no training needed.\n· Style instructions are optional.\n· Does not support singing, preset voices or voice design.\n· Streaming currently falls back to one-shot delivery.\n· Without a stored sample the test asks you to upload one first.',
+      guideDesign: '· Describe the voice in 1–4 sentences: gender, age, timbre, mood, pace, persona, scene.\n· Keep it consistent — avoid contradictory traits and post-processing words like reverb or echo.\n· This model rejects the preset voice field; the description above decides the voice.\n· With smart text preview on, the utterance text is polished before synthesis.',
+      guideCommon: '· Model, voice, style, speed and format are stored in panel.json; Save applies them to the test and to synthesis.\n· Formats: mp3 / wav.\n· Full parameter manual: README.md chapter 4 in the proxy directory.',
+      genderFemale: 'Female',
+      genderMale: 'Male',
+      langCluster: 'Cluster-dependent',
+      ttsNeedsSample: 'The TTS test needs a reference WAV — upload one in the fields above.',
+      ttsNeedsDescription: 'The TTS test needs a voice description — write one above.',
+    };
+
+    /** Simplified Chinese copy, key-checked against English. */
+    const zh = {
+      nav: 'MiMo 代理',
+      title: 'MiMo 语音代理',
+      intro: '管理包裹小米 MiMo ASR/TTS 模型的本地 OpenAI 兼容代理。本页经由 Harness 同源访问，不跨域直连。',
+      address: '地址',
+      state: '状态',
+      running: '运行中',
+      stopped: '未运行',
+      managed: '由本页启动',
+      unmanaged: '本页之外启动',
+      health: '健康检查',
+      healthUnknown: '没有健康响应',
+      healthUnreachable: '无法连通',
+      apiKey: 'API Key',
+      keyConfigured: '已配置',
+      keyMissing: '缺失',
+      uptime: '已运行',
+      models: '模型',
+      noModels: '代理没有上报任何模型。',
+      start: '启动代理',
+      stop: '停止代理',
+      ttsTest: '测试 TTS',
+      refresh: '刷新',
+      busyStart: '启动中…',
+      busyStop: '停止中…',
+      busyTts: '正在发送测试语句…',
+      busyRefresh: '刷新中…',
+      ttsOk: 'TTS 测试通过：HTTP {status}，{ms} 毫秒，{bytes} 字节。',
+      ttsFailed: 'TTS 测试失败：HTTP {status}。',
+      ttsError: 'TTS 测试失败：{error}',
+      noticeStart: '代理已启动。',
+      noticeStop: '代理已停止。',
+      noticeFailed: '代理拒绝了这次操作：{code}',
+      loadFailed: '读取代理状态失败：{error}',
+      configTitle: '配置',
+      configIntro: '保存在代理目录：代理设置写入 .env，TTS 默认值写入 panel.json。',
+      groupProxy: '代理设置',
+      groupTts: 'TTS 模型输入',
+      labelBaseUrl: '上游地址',
+      labelPort: '端口',
+      labelTimeout: '超时（毫秒）',
+      labelVerbose: '详细日志',
+      labelModel: '模型',
+      labelVoice: '音色',
+      labelSpeed: '语速',
+      labelFormat: '音频格式',
+      labelTestText: '合成文本',
+      verboseOff: '关闭',
+      verboseOn: '开启',
+      showKey: '显示',
+      hideKey: '隐藏',
+      save: '保存',
+      busySave: '保存中…',
+      savedNow: '配置已保存。',
+      savedNeedsRestart: '配置已保存，重启代理后生效。',
+      savedRestarted: '配置已保存，代理已重启并生效。',
+      restartFailed: '配置已保存，但重启失败：{code}',
+      configRejected: '配置被拒绝：{code}',
+      saveFailed: '保存失败：{error}',
+      configLoadFailed: '读取配置失败：{error}',
+      voicesOffline: '启动代理后加载在线音色预设；在此之前使用内置音色表。',
+      restartHint: 'Key、上游、端口、超时的改动需重启代理后生效。',
+      codeStarted: '已启动',
+      codeStopped: '已停止',
+      'codePort-in-use': '端口已被其他进程占用',
+      'codeAlready-running': '代理已在运行',
+      'codeScript-missing': '代理目录里找不到 server.mjs',
+      'codeSpawn-failed': '进程拉不起来',
+      'codeExited': '进程立刻退出了',
+      'codeTimeout': '没能按时打开端口',
+      'codeNot-managed': '那个进程不是本页启动的',
+      'codeNot-running': '代理没有在运行',
+      'codeBad-body': '请求体被拒绝',
+      'codeBad-value': '{key} 的值不合法',
+      'codeInternal': 'Host 报告内部错误',
+      'codeNot-found': '路由不存在',
+      codeUnknown: '意外的响应 {code}',
+      inputTitle: '语音输入',
+      inputIntro: '配置 Harness 听写按钮所用的识别引擎、语言提示与转写风格，经由 Harness 语音服务持久化。选 MiMo 代理引擎时需要下方代理在运行。',
+      labelLanguage: '识别语言',
+      labelAsrPrompt: '转写提示',
+      asrPromptPlaceholder: '可选的风格提示，会转发给 MiMo，例如「使用专业术语」',
+      langAuto: '自动检测',
+      langZh: '中文',
+      langEn: '英文',
+      voiceDesignLabel: '音色设计描述',
+      voiceDesignHint: 'mimo-v2.5-tts-voicedesign 用它描述音色，写 1–4 句自然语言。',
+      voiceCloneTitle: '克隆参考音频',
+      uploadSample: '上传 WAV',
+      deleteSample: '删除',
+      sampleMissing: '尚未保存参考音频。',
+      sampleStored: '已保存：{name}（{bytes} 字节）',
+      sampleSaved: '参考音频已保存（{seconds} 秒）。',
+      sampleDeleted: '参考音频已删除。',
+      sampleTooLarge: '参考 WAV 不能超过 10 MB。',
+      sampleBadFile: '读取该文件失败：{error}',
+      runTranscript: '转写一段录音',
+      chooseRecording: '选择 WAV',
+      busyTranscript: '转写中…',
+      busySample: '保存参考音频中…',
+      transcriptOk: '转写成功：音频 {seconds} 秒，耗时 {ms} 毫秒 —— {text}',
+      transcriptEmpty: '转写完成（{ms} 毫秒），但没有识别到语音。',
+      transcriptFailed: '转写失败：{error}',
+      notRunning: '请先启动代理，语音输入才能用。',
+      noFileChosen: '请先选择一个 WAV 文件。',
+      inputSaved: '语音输入设置已保存。',
+      inputSaveFailed: '保存语音输入设置失败：{error}',
+      inputProxyDown: '代理没有在运行；听写和测试在它启动前都会失败。',
+      labelProvider: '识别引擎',
+      noSpeechService: '语音服务未挂载；启用语音输入 bundle 后才能听写。',
+      providerMissing: '保存的默认引擎当前未注册——选一个并保存即可修复。',
+      speechSaved: '语音输入默认值已保存。',
+      speechSaveFailed: '保存语音输入默认值失败：{error}',
+      labelInstructions: '风格指令（可选）',
+      instructionsPlaceholder: '自然语言的风格/情绪/语速指令，作为 user 消息发给 MiMo，不会被念出来。例如「温柔平静的语气，语速稍慢」。',
+      labelOptimize: '智能润色文本',
+      optimizeHint: '让 voicedesign 在合成前先润色（或生成）播报文本，下方测试文本只写个大意即可。',
+      labelGuide: '该模型的自定义方式',
+      guideTts: '预置音色合成，支持真流式与唱歌模式。\n· 风格指令：写在上方输入框，自然语言即可，不会被念出来。\n· 行内标签：直接写进测试文本，如 (开心)太好了！、(唱歌)歌词、[语速加快]、（紧张，深呼吸）。\n· 导演模式：按角色 / 场景 / 指导三段式描述。\n· 语速 0.25–4，代理会翻译成自然语言语速提示。\n不支持音色设计与音色复刻。',
+      guideClone: '· 上传几秒清晰的参考音频（WAV/MP3，≤10MB），无需训练。\n· 风格指令可选填。\n· 不支持唱歌、预置音色与音色设计。\n· 流式当前为兼容模式：推理完成后一次性返回。\n· 没有保存参考音频时，测试会提示先上传。',
+      guideDesign: '· 音色描述写 1–4 句：性别/年龄/音质/情绪/语速/人设/场景。\n· 保持一致、避免互相矛盾的特征，别写混响、回声等后期处理词。\n· 该模型不接受预置音色字段，声音完全由上方描述决定。\n· 开启智能润色后，播报文本会先被改写再合成。',
+      guideCommon: '· 模型、音色、风格、语速与格式保存在 panel.json，点「保存」后立即用于测试与合成。\n· 音频格式：mp3 / wav。\n· 完整参数手册：代理目录 README.md 第 4 章。',
+      genderFemale: '女',
+      genderMale: '男',
+      langCluster: '随集群',
+      ttsNeedsSample: 'TTS 测试需要参考 WAV——请先在上方字段区上传。',
+      ttsNeedsDescription: 'TTS 测试需要音色描述——请先在上方填写。',
+    };
+
+    /** Fill `{name}` placeholders without pulling in a template library. */
+    const fill = (text, vars) => text.replace(/\{(\w+)\}/g, (all, key) => (key in vars ? String(vars[key]) : all));
+
+    /**
+     * Base64-encode bytes in chunks; a single `fromCharCode` call would blow
+     * the call stack on a 10 MB reference sample.
+     * @param bytes - raw file bytes.
+     * @returns canonical base64 text.
+     */
+    const toBase64 = (bytes) => {
+      let binary = '';
+      const CHUNK = 0x8000;
+      for (let i = 0; i < bytes.length; i += CHUNK) {
+        binary += String.fromCharCode.apply(null, bytes.subarray(i, i + CHUNK));
+      }
+      return btoa(binary);
+    };
+
+    /** Read a Host result code as localized prose; unknown codes fall back to the page's own language. */
+    const describeCode = (t, code, extra) => {
+      const text = typeof code === 'string' && code !== '' ? code : null;
+      if (text === null) return t('codeUnknown').replace('{code}', '—');
+      const key = `code${text.charAt(0).toUpperCase()}${text.slice(1)}`;
+      return fill(en[key] === undefined ? t('codeUnknown') : t(key), { code: text, ...extra });
+    };
+
+    /** Uptime in the largest unit that stays readable. */
+    const formatUptime = (seconds) => {
+      if (!Number.isFinite(seconds) || seconds < 0) return null;
+      const total = Math.floor(seconds);
+      if (total < 60) return `${total}s`;
+      const minutes = Math.floor(total / 60);
+      if (minutes < 60) return `${minutes}m ${total % 60}s`;
+      const hours = Math.floor(minutes / 60);
+      if (hours < 24) return `${hours}h ${minutes % 60}m`;
+      return `${Math.floor(hours / 24)}d ${hours % 24}h`;
+    };
+
+    /**
+     * Component-local styles: mounted and removed with the section itself.
+     * Every color resolves through a `--dsw-alias-*` token so the page follows
+     * the active theme instead of freezing one palette.
+     * @returns the style element.
+     */
+    function PanelStyles() {
+      const css = `
+.mpp-section { display: flex; flex-direction: column; gap: 12px; max-width: 720px; color: var(--dsw-alias-label-primary); }
+.mpp-title { margin: 0; font-size: 16px; line-height: 24px; font-weight: 500; color: var(--dsw-alias-label-primary); }
+.mpp-intro { margin: 0; font-size: 14px; line-height: 22px; color: var(--dsw-alias-label-tertiary); }
+.mpp-card { box-sizing: border-box; border: 0.5px solid var(--dsw-alias-settings-card-stroke); background: var(--dsw-alias-settings-card-fill); border-radius: var(--dsw-radius-xl); padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
+.mpp-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.mpp-dot { box-sizing: border-box; flex: none; width: 8px; height: 8px; border-radius: 50%; }
+.mpp-dotOn { background: var(--dsw-alias-state-success-primary); }
+.mpp-dotOff { background: var(--dsw-alias-state-error-primary); }
+.mpp-name { font-size: 14px; line-height: 22px; font-weight: 500; color: var(--dsw-alias-label-primary); font-family: ui-monospace, Consolas, monospace; }
+.mpp-badge { padding: 1px 6px; border: 0.5px solid var(--dsw-alias-border-l3); border-radius: var(--dsw-radius-xs); font-size: 11px; line-height: 16px; color: var(--dsw-alias-label-secondary); }
+.mpp-facts { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-secondary); }
+.mpp-factValue { color: var(--dsw-alias-label-primary); font-family: ui-monospace, Consolas, monospace; }
+.mpp-block { display: flex; flex-direction: column; gap: 6px; }
+.mpp-blockLabel { font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-tertiary); }
+.mpp-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.mpp-chip { padding: 2px 8px; border: 0.5px solid var(--dsw-alias-border-l3); border-radius: var(--dsw-radius-sm); font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-secondary); font-family: ui-monospace, Consolas, monospace; }
+.mpp-empty { font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-tertiary); }
+.mpp-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.mpp-btn { box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; height: 32px; padding: 0 14px; border-radius: var(--dsw-radius-md); font: inherit; font-size: 13px; line-height: 20px; cursor: pointer; }
+.mpp-btn:disabled { opacity: 0.4; cursor: default; }
+.mpp-btn:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); }
+.mppPrimary { border: none; background: var(--dsw-alias-button-primary-fill); color: var(--dsw-alias-label-primary-foreground); }
+.mppSecondary { border: 0.5px solid var(--dsw-alias-border-l3); background: transparent; color: var(--dsw-alias-label-primary); }
+.mpp-note { margin: 0; font-size: 12px; line-height: 18px; }
+.mppOk { color: var(--dsw-alias-state-success-primary); }
+.mppErr { color: var(--dsw-alias-state-error-primary); }
+.mppWarn { color: var(--dsw-alias-state-warn-label); }
+.mpp-groupTitle { margin: 2px 0 0; font-size: 12px; line-height: 18px; font-weight: 500; color: var(--dsw-alias-label-secondary); }
+.mpp-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px 12px; }
+.mpp-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.mpp-wide { grid-column: 1 / -1; }
+.mpp-input, .mpp-select { box-sizing: border-box; width: 100%; height: 30px; padding: 0 8px; border: 0.5px solid var(--dsw-alias-border-l3); border-radius: var(--dsw-radius-sm); background: var(--dsw-alias-input-fill, var(--dsw-alias-settings-card-fill)); color: var(--dsw-alias-label-primary); font: inherit; font-size: 13px; line-height: 20px; }
+.mpp-textarea { box-sizing: border-box; width: 100%; min-height: 54px; padding: 6px 8px; border: 0.5px solid var(--dsw-alias-border-l3); border-radius: var(--dsw-radius-sm); background: var(--dsw-alias-input-fill, var(--dsw-alias-settings-card-fill)); color: var(--dsw-alias-label-primary); font: inherit; font-size: 13px; line-height: 20px; resize: vertical; }
+.mpp-input:focus-visible, .mpp-select:focus-visible, .mpp-textarea:focus-visible { outline: none; border-color: var(--dsw-alias-state-business-primary); box-shadow: 0 0 0 2px var(--dsw-focus-ring-color, transparent); }
+.mpp-keyRow { display: flex; gap: 6px; align-items: stretch; }
+.mpp-keyRow .mpp-input { flex: 1; min-width: 0; font-family: ui-monospace, Consolas, monospace; }
+.mpp-reveal { flex: none; height: 30px; }
+.mpp-voiceMeta { font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-tertiary); }
+.mpp-check { display: flex; gap: 6px; align-items: flex-start; font-size: 13px; line-height: 20px; color: var(--dsw-alias-label-primary); cursor: pointer; }
+.mpp-check input { flex: none; margin: 3px 0 0; accent-color: var(--dsw-alias-state-business-primary); }
+.mpp-guide { box-sizing: border-box; border: 0.5px dashed var(--dsw-alias-border-l3); border-radius: var(--dsw-radius-md); padding: 6px 10px; background: transparent; }
+.mpp-guideSummary { cursor: pointer; font-size: 12px; line-height: 18px; font-weight: 500; color: var(--dsw-alias-label-secondary); }
+.mpp-guideSummary:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); border-radius: var(--dsw-radius-xs); }
+.mpp-guideBody { display: flex; flex-direction: column; gap: 6px; padding-top: 6px; }
+.mpp-guideBody .mpp-note { white-space: pre-line; color: var(--dsw-alias-label-secondary); }
+.mpp-saveRow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+@media (hover: hover) {
+  .mppPrimary:hover:not(:disabled) { background: var(--dsw-alias-button-primary-hover); }
+  .mppSecondary:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover-solid); }
+}`;
+      return h('style', { 'data-mimo-proxy-panel': '' }, css);
+    }
+
+    /** One label/value line in the facts row. */
+    function Fact({ label, value }) {
+      return h('span', null,
+        h('span', { className: 'mpp-blockLabel' }, `${label} `),
+        h('span', { className: 'mpp-factValue' }, value));
+    }
+
+    /** One form field: label above its control. */
+    function Field({ label, wide, children }) {
+      return h('label', { className: wide ? 'mpp-field mpp-wide' : 'mpp-field' },
+        h('span', { className: 'mpp-blockLabel' }, label),
+        children);
+    }
+
+    /** Language names the voice table uses, falling back to the raw code. */
+    const langLabelOf = (t, code) => (code === 'auto' ? t('langAuto') : code === 'zh' ? t('langZh') : code === 'en' ? t('langEn') : code);
+
+    /**
+     * The preset voice picker's options: the live `/v1/audio/voices` list
+     * merged over the manual's built-in table, so the picker works even
+     * while the proxy is offline.
+     * @param voices - live voice rows from the Host.
+     * @returns ordered `{ id, lang, gender }` options.
+     */
+    const mergeVoiceOptions = (voices) => {
+      const options = PRESET_VOICES.map((item) => ({ ...item }));
+      const seen = new Set(options.map((item) => item.id));
+      for (const voice of Array.isArray(voices) ? voices : []) {
+        const id = typeof voice?.id === 'string' ? voice.id : '';
+        if (id !== '' && !seen.has(id)) {
+          seen.add(id);
+          options.push({ id, lang: '', gender: '' });
+        }
+      }
+      return options;
+    };
+
+    /** One preset's human summary: language · gender, skipping empty parts. */
+    const voiceMetaText = (t, option) => {
+      const parts = [];
+      if (option.lang === 'cluster') parts.push(t('langCluster'));
+      else if (option.lang === 'zh' || option.lang === 'en') parts.push(langLabelOf(t, option.lang));
+      if (option.gender === 'f') parts.push(t('genderFemale'));
+      else if (option.gender === 'm') parts.push(t('genderMale'));
+      return parts.join(' · ');
+    };
+
+    /**
+     * The usage manual for the selected TTS model, collapsed by default:
+     * one block per model following the proxy README's chapter 4, plus the
+     * fields that apply to all three.
+     * @param props - `t` and the current `model` id.
+     * @returns the details element.
+     */
+    function ModelGuide({ t, model }) {
+      const key = model === 'mimo-v2.5-tts-voiceclone'
+        ? 'guideClone'
+        : model === 'mimo-v2.5-tts-voicedesign' ? 'guideDesign' : 'guideTts';
+      return h('details', { className: 'mpp-guide mpp-wide' },
+        h('summary', { className: 'mpp-guideSummary' }, t('labelGuide')),
+        h('div', { className: 'mpp-guideBody' },
+          h('p', { className: 'mpp-note' }, t(key)),
+          h('p', { className: 'mpp-note' }, t('guideCommon'))));
+    }
+
+    /**
+     * The voiceclone reference sample: status, upload and delete. It owns
+     * its own load and notice so the configuration card and the voice input
+     * card can mount the same controls without sharing state.
+     * @param props - `t` from the settings renderer.
+     * @returns the block element.
+     */
+    function CloneSampleBlock({ t }) {
+      const [sample, setSample] = useState(null);
+      const [busy, setBusy] = useState(false);
+      const [notice, setNotice] = useState(null);
+      const fileInput = React.useRef(null);
+
+      const load = useCallback(async () => {
+        try {
+          const response = await fetch(`${ROUTE}/voice-sample`, { cache: 'no-store' });
+          if (response.ok) setSample(await response.json());
+        } catch {
+          // The block simply keeps its previous view; the upload buttons stay usable.
+        }
+      }, []);
+      useEffect(() => { void load(); }, [load]);
+
+      /** Store the reference WAV on the Host side. */
+      const upload = useCallback(async (chosen) => {
+        if (chosen === null || chosen === undefined) return;
+        setBusy(true);
+        setNotice(null);
+        try {
+          if (chosen.size > 10 * 1024 * 1024) {
+            setNotice({ ok: false, text: t('sampleTooLarge') });
+            return;
+          }
+          const bytes = new Uint8Array(await chosen.arrayBuffer());
+          const response = await fetch(`${ROUTE}/voice-sample`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ audioBase64: toBase64(bytes), name: chosen.name }),
+          });
+          const body = await response.json().catch(() => null);
+          if (body === null) throw new Error(`HTTP ${response.status}`);
+          if (body.ok !== true) {
+            setNotice({ ok: false, text: fill(t('sampleBadFile'), { error: typeof body.message === 'string' ? body.message : `HTTP ${response.status}` }) });
+            return;
+          }
+          setSample({ present: true, bytes: body.bytes, name: body.name });
+          setNotice({ ok: true, text: fill(t('sampleSaved'), { seconds: Math.round((body.seconds ?? 0) * 10) / 10 }) });
+        } catch (error) {
+          setNotice({ ok: false, text: fill(t('sampleBadFile'), { error: error instanceof Error ? error.message : String(error) }) });
+        } finally {
+          setBusy(false);
+          if (fileInput.current !== null) fileInput.current.value = '';
+        }
+      }, [t]);
+
+      /** Drop the stored reference sample. */
+      const remove = useCallback(async () => {
+        setBusy(true);
+        setNotice(null);
+        try {
+          const response = await fetch(`${ROUTE}/voice-sample`, { method: 'DELETE' });
+          const body = await response.json().catch(() => null);
+          if (body === null || body.ok !== true) {
+            setNotice({ ok: false, text: fill(t('sampleBadFile'), { error: typeof body?.message === 'string' ? body.message : `HTTP ${response.status}` }) });
+            return;
+          }
+          setSample({ present: false, bytes: 0, name: '' });
+          setNotice({ ok: true, text: t('sampleDeleted') });
+        } catch (error) {
+          setNotice({ ok: false, text: fill(t('sampleBadFile'), { error: error instanceof Error ? error.message : String(error) }) });
+        } finally {
+          setBusy(false);
+        }
+      }, [t]);
+
+      return h('div', { className: 'mpp-field mpp-wide' },
+        h('span', { className: 'mpp-blockLabel' }, t('voiceCloneTitle')),
+        h('div', { className: 'mpp-facts' },
+          h('span', { className: sample?.present === true ? 'mpp-empty' : 'mpp-note mppWarn' },
+            sample?.present === true
+              ? fill(t('sampleStored'), { name: sample.name || 'sample.wav', bytes: sample.bytes })
+              : t('sampleMissing')),
+          h('div', { className: 'mpp-actions' },
+            h('input', {
+              ref: fileInput,
+              type: 'file',
+              accept: '.wav,audio/wav',
+              style: { display: 'none' },
+              onChange: (event) => { void upload(event.target.files?.[0] ?? null); },
+            }),
+            h('button', {
+              type: 'button',
+              className: 'mpp-btn mppSecondary',
+              disabled: busy,
+              onClick: () => fileInput.current?.click(),
+            }, busy ? t('busySample') : t('uploadSample')),
+            h('button', {
+              type: 'button',
+              className: 'mpp-btn mppSecondary',
+              disabled: busy || sample?.present !== true,
+              onClick: () => { void remove(); },
+            }, t('deleteSample')))),
+        notice === null ? null : h('p', {
+          className: `mpp-note ${notice.ok ? 'mppOk' : 'mppErr'}`,
+          role: notice.ok ? 'status' : 'alert',
+        }, notice.text));
+    }
+
+    /**
+     * The configuration card: the proxy's `.env` settings plus the TTS
+     * inputs that follow the model manuals — preset voice, style
+     * instructions, voice description, reference sample — each with its own
+     * usage guide, loaded from and saved back to the Host.
+     * @param props - `t` from the settings renderer and `onSaved` to refresh
+     *   the state card after a save that may have restarted the proxy.
+     * @returns the card element, or null while the form has not loaded.
+     */
+    function ConfigCard({ t, onSaved }) {
+      const [draft, setDraft] = useState(null);
+      const [voices, setVoices] = useState([]);
+      const [loadError, setLoadError] = useState(null);
+      const [busy, setBusy] = useState(false);
+      const [notice, setNotice] = useState(null);
+      const [revealKey, setRevealKey] = useState(false);
+
+      const load = useCallback(async () => {
+        try {
+          const response = await fetch(`${ROUTE}/config`, { cache: 'no-store' });
+          if (!response.ok) throw new Error(`HTTP ${response.status}`);
+          const body = await response.json();
+          setDraft({ env: { ...body.env }, panel: { ...body.panel } });
+          setVoices(Array.isArray(body.voices) ? body.voices : []);
+          setLoadError(null);
+        } catch (error) {
+          setLoadError(error instanceof Error ? error.message : String(error));
+        }
+      }, []);
+
+      useEffect(() => { void load(); }, [load]);
+
+      const setEnv = useCallback((key, value) => {
+        setDraft((current) => (current === null ? current : { ...current, env: { ...current.env, [key]: value } }));
+      }, []);
+      const setPanel = useCallback((key, value) => {
+        setDraft((current) => (current === null ? current : { ...current, panel: { ...current.panel, [key]: value } }));
+      }, []);
+
+      /** POST the whole draft; the Host whitelists and validates every key. */
+      const save = useCallback(async () => {
+        if (draft === null) return;
+        setBusy(true);
+        setNotice(null);
+        try {
+          const response = await fetch(`${ROUTE}/config`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(draft),
+          });
+          const body = await response.json().catch(() => null);
+          if (body === null) throw new Error(`HTTP ${response.status}`);
+          if (body.ok !== true) {
+            setNotice({ ok: false, text: fill(t('configRejected'), { code: describeCode(t, body.message, body) }) });
+            return;
+          }
+          const restart = body.restart ?? null;
+          let text;
+          let ok = true;
+          if (body.needsRestart !== true) {
+            text = t('savedNow');
+          } else if (restart !== null && restart.attempted === true) {
+            if (restart.started === true) {
+              text = t('savedRestarted');
+            } else {
+              ok = false;
+              text = fill(t('restartFailed'), { code: describeCode(t, restart.message) });
+            }
+          } else {
+            text = t('savedNeedsRestart');
+          }
+          setNotice({ ok, text });
+          void load();
+          if (onSaved !== undefined) onSaved();
+        } catch (error) {
+          setNotice({ ok: false, text: fill(t('saveFailed'), { error: error instanceof Error ? error.message : String(error) }) });
+        } finally {
+          setBusy(false);
+        }
+      }, [draft, t, load, onSaved]);
+
+      if (draft === null && loadError === null) return null;
+
+      const env = draft?.env ?? {};
+      const panel = draft?.panel ?? {};
+      const isClone = panel.ttsModel === 'mimo-v2.5-tts-voiceclone';
+      const isDesign = panel.ttsModel === 'mimo-v2.5-tts-voicedesign';
+      const voiceOptions = mergeVoiceOptions(voices);
+      const currentVoice = typeof panel.voice === 'string' && panel.voice !== '' ? panel.voice : 'mimo_default';
+      const currentMeta = voiceMetaText(t, voiceOptions.find((item) => item.id === currentVoice) ?? { lang: '', gender: '' });
+
+      return h('div', { className: 'mpp-card' },
+        h('div', { className: 'mpp-head' },
+          h('span', { className: 'mpp-name' }, t('configTitle'))),
+        h('p', { className: 'mpp-note mppWarn' }, t('configIntro')),
+        loadError === null ? null : h('p', { className: 'mpp-note mppErr', role: 'alert' }, fill(t('configLoadFailed'), { error: loadError })),
+        draft === null ? null : h('div', { className: 'mpp-grid' },
+          h(Field, { label: t('apiKey'), wide: true },
+            h('div', { className: 'mpp-keyRow' },
+              h('input', {
+                className: 'mpp-input',
+                type: revealKey ? 'text' : 'password',
+                value: env.MIMO_API_KEY ?? '',
+                spellCheck: false,
+                autoComplete: 'off',
+                placeholder: t('keyMissing'),
+                onChange: (event) => setEnv('MIMO_API_KEY', event.target.value),
+              }),
+              h('button', {
+                type: 'button',
+                className: 'mpp-btn mppSecondary mpp-reveal',
+                'aria-pressed': revealKey,
+                onClick: () => setRevealKey((shown) => !shown),
+              }, revealKey ? t('hideKey') : t('showKey')))),
+          h(Field, { label: t('labelBaseUrl') },
+            h('input', {
+              className: 'mpp-input',
+              type: 'url',
+              value: env.MIMO_BASE_URL ?? '',
+              spellCheck: false,
+              onChange: (event) => setEnv('MIMO_BASE_URL', event.target.value),
+            })),
+          h(Field, { label: t('labelPort') },
+            h('input', {
+              className: 'mpp-input',
+              type: 'number',
+              min: 1,
+              max: 65535,
+              value: env.PORT ?? '',
+              onChange: (event) => setEnv('PORT', event.target.value),
+            })),
+          h(Field, { label: t('labelTimeout') },
+            h('input', {
+              className: 'mpp-input',
+              type: 'number',
+              min: 1,
+              max: 86400000,
+              value: env.MIMO_TIMEOUT_MS ?? '',
+              onChange: (event) => setEnv('MIMO_TIMEOUT_MS', event.target.value),
+            })),
+          h(Field, { label: t('labelVerbose') },
+            h('select', {
+              className: 'mpp-select',
+              value: env.LOG_VERBOSE ?? '0',
+              onChange: (event) => setEnv('LOG_VERBOSE', event.target.value),
+            },
+            h('option', { value: '0' }, t('verboseOff')),
+            h('option', { value: '1' }, t('verboseOn')))),
+        ),
+        h('p', { className: 'mpp-groupTitle' }, t('groupTts')),
+        draft === null ? null : h('div', { className: 'mpp-grid' },
+          h(Field, { label: t('labelModel') },
+            h('select', {
+              className: 'mpp-select',
+              value: TTS_MODEL_IDS.includes(panel.ttsModel) ? panel.ttsModel : TTS_MODEL_IDS[0],
+              onChange: (event) => setPanel('ttsModel', event.target.value),
+            },
+            TTS_MODEL_IDS.map((id) => h('option', { key: id, value: id }, id)))),
+          h(Field, { label: t('labelFormat') },
+            h('select', {
+              className: 'mpp-select',
+              value: panel.format ?? 'mp3',
+              onChange: (event) => setPanel('format', event.target.value),
+            },
+            h('option', { value: 'mp3' }, 'mp3'),
+            h('option', { value: 'wav' }, 'wav'))),
+          isDesign
+            ? h('div', { className: 'mpp-field mpp-wide' },
+                h('span', { className: 'mpp-blockLabel' }, t('voiceDesignLabel')),
+                h('textarea', {
+                  className: 'mpp-textarea',
+                  rows: 3,
+                  value: panel.voiceDesignPrompt ?? '',
+                  placeholder: t('voiceDesignHint'),
+                  onChange: (event) => setPanel('voiceDesignPrompt', event.target.value),
+                }))
+            : isClone
+              ? h(CloneSampleBlock, { t })
+              : h(Field, { label: t('labelVoice') },
+                  h('select', {
+                    className: 'mpp-select',
+                    value: voiceOptions.some((item) => item.id === currentVoice) ? currentVoice : '',
+                    onChange: (event) => setPanel('voice', event.target.value),
+                  },
+                  voiceOptions.some((item) => item.id === currentVoice) ? null : h('option', { value: '' }, currentVoice),
+                  voiceOptions.map((item) => h('option', { key: item.id, value: item.id },
+                    item.lang === '' && item.gender === '' ? item.id : `${item.id} · ${voiceMetaText(t, item)}`))),
+                  currentMeta === '' ? null : h('span', { className: 'mpp-voiceMeta' }, currentMeta)),
+          isDesign ? h('div', { className: 'mpp-field mpp-wide' },
+            h('span', { className: 'mpp-blockLabel' }, t('labelOptimize')),
+            h('label', { className: 'mpp-check' },
+              h('input', {
+                type: 'checkbox',
+                checked: panel.optimizeTextPreview === true,
+                onChange: (event) => setPanel('optimizeTextPreview', event.target.checked),
+              }),
+              h('span', null, t('optimizeHint')))) : null,
+          h(Field, { label: t('labelInstructions'), wide: true },
+            h('textarea', {
+              className: 'mpp-textarea',
+              rows: 2,
+              value: panel.instructions ?? '',
+              placeholder: t('instructionsPlaceholder'),
+              onChange: (event) => setPanel('instructions', event.target.value),
+            })),
+          h(Field, { label: t('labelTestText'), wide: true },
+            h('textarea', {
+              className: 'mpp-textarea',
+              rows: 2,
+              value: panel.testText ?? '',
+              onChange: (event) => setPanel('testText', event.target.value),
+            })),
+          h(Field, { label: t('labelSpeed') },
+            h('input', {
+              className: 'mpp-input',
+              type: 'number',
+              min: 0.25,
+              max: 4,
+              step: 0.05,
+              value: panel.speed ?? 1,
+              onChange: (event) => setPanel('speed', event.target.value),
+            })),
+          h(ModelGuide, { t, model: TTS_MODEL_IDS.includes(panel.ttsModel) ? panel.ttsModel : TTS_MODEL_IDS[0] }),
+          !isClone && !isDesign && voices.length === 0 ? h('p', { className: 'mpp-note mppWarn mpp-wide' }, t('voicesOffline')) : null,
+        ),
+        h('div', { className: 'mpp-saveRow' },
+          h('button', {
+            type: 'button',
+            className: 'mpp-btn mppPrimary',
+            disabled: busy || draft === null,
+            onClick: () => { void save(); },
+          }, busy ? t('busySave') : t('save')),
+          h('span', { className: 'mpp-note mppWarn' }, t('restartHint'))),
+        notice === null ? null : h('p', {
+          className: `mpp-note ${notice.ok ? 'mppOk' : 'mppErr'}`,
+          role: notice.ok ? 'status' : 'alert',
+        }, notice.text));
+    }
+
+    /**
+     * The voice input card: the recognition side of dictation — engine,
+     * language hint, transcription style, and one end-to-end ASR test
+     * against the running proxy.
+     * @param props - `t` from the settings renderer.
+     * @returns the card element, or null while the view has not loaded.
+     */
+    function VoiceInputCard({ t }) {
+      const [view, setView] = useState(null);
+      const [loadError, setLoadError] = useState(null);
+      const [providerId, setProviderId] = useState('');
+      const [language, setLanguage] = useState('auto');
+      const [asrPrompt, setAsrPrompt] = useState('');
+      const [busy, setBusy] = useState(null);
+      const [notice, setNotice] = useState(null);
+      const [transcript, setTranscript] = useState(null);
+      const [file, setFile] = useState(null);
+      const transcriptInput = React.useRef(null);
+
+      const load = useCallback(async () => {
+        try {
+          const inputResponse = await fetch(`${ROUTE}/speech-input`, { cache: 'no-store' });
+          if (!inputResponse.ok) throw new Error(`HTTP ${inputResponse.status}`);
+          const body = await inputResponse.json();
+          setView(body);
+          const selection = body.roster?.selection;
+          setProviderId(typeof selection?.providerId === 'string' ? selection.providerId : '');
+          setLanguage(typeof selection?.language === 'string' ? selection.language : 'auto');
+          setAsrPrompt(typeof body.asrPrompt === 'string' ? body.asrPrompt : '');
+          setLoadError(null);
+        } catch (error) {
+          setLoadError(error instanceof Error ? error.message : String(error));
+        }
+      }, []);
+
+      useEffect(() => { void load(); }, [load]);
+
+      /**
+       * Persist the voice input defaults: the DSH recognition engine and
+       * language through the speech service, then the panel's own hint.
+       */
+      const save = useCallback(async () => {
+        setBusy('save');
+        setNotice(null);
+        try {
+          if (view?.roster != null && providerId !== '') {
+            const speechResponse = await fetch(`${ROUTE}/speech-default`, {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ providerId, language }),
+            });
+            const speechBody = await speechResponse.json().catch(() => null);
+            if (speechBody === null) throw new Error(`HTTP ${speechResponse.status}`);
+            if (speechBody.ok !== true) {
+              setNotice({ ok: false, text: fill(t('speechSaveFailed'), { error: typeof speechBody.message === 'string' ? speechBody.message : `HTTP ${speechResponse.status}` }) });
+              return;
+            }
+          }
+          const response = await fetch(`${ROUTE}/config`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ env: {}, panel: { asrPrompt } }),
+          });
+          const body = await response.json().catch(() => null);
+          if (body === null) throw new Error(`HTTP ${response.status}`);
+          if (body.ok !== true) {
+            setNotice({ ok: false, text: fill(t('configRejected'), { code: describeCode(t, body.message, body) }) });
+            return;
+          }
+          setNotice({ ok: true, text: t('speechSaved') });
+          void load();
+        } catch (error) {
+          setNotice({ ok: false, text: fill(t('speechSaveFailed'), { error: error instanceof Error ? error.message : String(error) }) });
+        } finally {
+          setBusy(null);
+        }
+      }, [providerId, language, asrPrompt, view, t, load]);
+
+      /** Send the chosen recording through the proxy and show the result. */
+      const runTranscript = useCallback(async () => {
+        if (file === null) {
+          setNotice({ ok: false, text: t('noFileChosen') });
+          return;
+        }
+        setBusy('asr');
+        setNotice(null);
+        setTranscript(null);
+        try {
+          const bytes = new Uint8Array(await file.arrayBuffer());
+          const response = await fetch(`${ROUTE}/asr-test`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ audioBase64: toBase64(bytes), language, prompt: asrPrompt }),
+          });
+          const body = await response.json().catch(() => null);
+          if (body === null) throw new Error(`HTTP ${response.status}`);
+          if (body.ok !== true) {
+            setNotice({ ok: false, text: fill(t('transcriptFailed'), { error: typeof body.message === 'string' ? body.message : `HTTP ${response.status}` }) });
+            return;
+          }
+          setTranscript(body);
+        } catch (error) {
+          setNotice({ ok: false, text: fill(t('transcriptFailed'), { error: error instanceof Error ? error.message : String(error) }) });
+        } finally {
+          setBusy(null);
+        }
+      }, [file, language, asrPrompt, t]);
+
+      if (view === null && loadError === null) return null;
+
+      const proxyUp = view?.proxyUp === true;
+      const providers = view?.roster?.providers ?? [];
+      const selectedProvider = providers.find((item) => item.id === providerId);
+      const langOptions = selectedProvider?.languages ?? ['auto', 'zh', 'en'];
+      const rosterMissing = view !== null && view.roster == null;
+      const providerUnregistered = providerId !== '' && providers.length > 0 && !providers.some((item) => item.id === providerId);
+
+      /** One language hint label, falling back to the raw code. */
+      const langLabel = (code) => (code === 'auto' ? t('langAuto') : code === 'zh' ? t('langZh') : code === 'en' ? t('langEn') : code);
+
+      return h('div', { className: 'mpp-card' },
+        h('div', { className: 'mpp-head' },
+          h('span', { className: 'mpp-name' }, t('inputTitle'))),
+        h('p', { className: 'mpp-note' }, t('inputIntro')),
+        proxyUp ? null : h('p', { className: 'mpp-note mppWarn' }, t('inputProxyDown')),
+        rosterMissing ? h('p', { className: 'mpp-note mppWarn' }, t('noSpeechService')) : null,
+        providerUnregistered ? h('p', { className: 'mpp-note mppWarn' }, t('providerMissing')) : null,
+        loadError === null ? null : h('p', { className: 'mpp-note mppErr', role: 'alert' }, fill(t('configLoadFailed'), { error: loadError })),
+        view === null ? null : h('div', { className: 'mpp-grid' },
+          h(Field, { label: t('labelProvider') },
+            h('select', {
+              className: 'mpp-select',
+              value: providerId,
+              disabled: providers.length === 0,
+              onChange: (event) => {
+                const next = event.target.value;
+                setProviderId(next);
+                const picked = providers.find((item) => item.id === next);
+                if (picked !== undefined && !picked.languages.includes(language)) setLanguage(picked.languages[0] ?? 'auto');
+              },
+            },
+            providers.length === 0 ? h('option', { value: '' }, '—') : null,
+            providers.map((item) => h('option', { key: item.id, value: item.id }, item.name || item.id)),
+            providerUnregistered ? h('option', { key: providerId, value: providerId }, providerId) : null)),
+          h(Field, { label: t('labelLanguage') },
+            h('select', {
+              className: 'mpp-select',
+              value: langOptions.includes(language) ? language : '',
+              onChange: (event) => setLanguage(event.target.value),
+            },
+            langOptions.includes(language) ? null : h('option', { value: '' }, '—'),
+            langOptions.map((code) => h('option', { key: code, value: code }, langLabel(code))))),
+          h(Field, { label: t('labelAsrPrompt'), wide: true },
+            h('input', {
+              className: 'mpp-input',
+              type: 'text',
+              value: asrPrompt,
+              spellCheck: false,
+              placeholder: t('asrPromptPlaceholder'),
+              onChange: (event) => setAsrPrompt(event.target.value),
+            })),
+        ),
+        h('div', { className: 'mpp-saveRow' },
+          h('button', {
+            type: 'button',
+            className: 'mpp-btn mppPrimary',
+            disabled: busy !== null || view === null,
+            onClick: () => { void save(); },
+          }, busy === 'save' ? t('busySave') : t('save')),
+          h('input', {
+            ref: transcriptInput,
+            type: 'file',
+            accept: '.wav,audio/wav',
+            style: { display: 'none' },
+            onChange: (event) => { setFile(event.target.files?.[0] ?? null); },
+          }),
+          h('button', {
+            type: 'button',
+            className: 'mpp-btn mppSecondary',
+            disabled: busy !== null,
+            onClick: () => transcriptInput.current?.click(),
+          }, t('chooseRecording')),
+          h('button', {
+            type: 'button',
+            className: 'mpp-btn mppSecondary',
+            disabled: busy !== null || !proxyUp,
+            onClick: () => { void runTranscript(); },
+          }, busy === 'asr' ? t('busyTranscript') : t('runTranscript')),
+          file === null ? null : h('span', { className: 'mpp-note' }, file.name)),
+        notice === null ? null : h('p', {
+          className: `mpp-note ${notice.ok ? 'mppOk' : 'mppErr'}`,
+          role: notice.ok ? 'status' : 'alert',
+        }, notice.text),
+        transcript === null ? null : h('p', {
+          className: 'mpp-note mppOk',
+          role: 'status',
+        }, transcript.text !== ''
+          ? fill(t('transcriptOk'), { ms: transcript.inferenceMs ?? 0, seconds: Math.round((transcript.seconds ?? 0) * 10) / 10, text: transcript.text })
+          : fill(t('transcriptEmpty'), { ms: transcript.inferenceMs ?? 0 })));
+    }
+
+    /**
+     * The settings page: live proxy state plus its three actions, and the
+     * configuration card underneath.
+     * @param props - `t` from the settings renderer.
+     * @returns the section element.
+     */
+    function ProxyPanel({ t }) {
+      const [state, setState] = useState(null);
+      const [loadError, setLoadError] = useState(null);
+      const [busy, setBusy] = useState(null);
+      const [notice, setNotice] = useState(null);
+      const [tts, setTts] = useState(null);
+
+      const load = useCallback(async () => {
+        try {
+          const response = await fetch(`${ROUTE}/state`, { cache: 'no-store' });
+          if (!response.ok) throw new Error(`HTTP ${response.status}`);
+          const body = await response.json();
+          setState(body);
+          setLoadError(null);
+        } catch (error) {
+          setLoadError(error instanceof Error ? error.message : String(error));
+        }
+      }, []);
+
+      useEffect(() => { void load(); }, [load]);
+
+      /** POST one Host action, then fold its reply into the page state. */
+      const act = useCallback(async (action) => {
+        setBusy(action);
+        setNotice(null);
+        setTts(null);
+        try {
+          const response = await fetch(`${ROUTE}/${action}`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: '{}',
+          });
+          const body = await response.json().catch(() => null);
+          if (body === null) throw new Error(`HTTP ${response.status}`);
+          if (action === 'tts-test') {
+            setTts(body);
+          } else if (body.ok) {
+            setNotice({ ok: true, text: action === 'start' ? t('noticeStart') : t('noticeStop') });
+          } else {
+            setNotice({ ok: false, text: fill(t('noticeFailed'), { code: describeCode(t, body.message, body) }) });
+          }
+          if (body.state !== undefined) setState(body.state);
+        } catch (error) {
+          setNotice({ ok: false, text: fill(t('loadFailed'), { error: error instanceof Error ? error.message : String(error) }) });
+        } finally {
+          setBusy(null);
+        }
+      }, [t]);
+
+      const runRefresh = useCallback(async () => {
+        setBusy('refresh');
+        try {
+          await load();
+        } finally {
+          setBusy(null);
+        }
+      }, [load]);
+
+      const proxy = state?.proxy;
+      const open = state?.port?.open === true;
+      const health = state?.health ?? null;
+      const models = Array.isArray(state?.models) ? state.models : [];
+      const uptime = formatUptime(typeof health?.uptime === 'number' ? health.uptime : Number.NaN);
+
+      const statusLine = open
+        ? health === null
+          ? t('healthUnknown')
+          : String(health.status ?? t('healthUnknown'))
+        : t('healthUnreachable');
+
+      return h('section', { className: 'mpp-section' },
+        h(PanelStyles),
+        h('h2', { className: 'mpp-title' }, t('title')),
+        h('p', { className: 'mpp-intro' }, t('intro')),
+        loadError === null ? null : h('p', { className: 'mpp-note mppErr', role: 'alert' }, fill(t('loadFailed'), { error: loadError })),
+        h('div', { className: 'mpp-card' },
+          h('div', { className: 'mpp-head' },
+            h('span', { className: `mpp-dot ${open ? 'mpp-dotOn' : 'mpp-dotOff'}`, 'aria-hidden': 'true' }),
+            h('span', { className: 'mpp-name' }, proxy?.baseUrl ?? ROUTE),
+            h('span', { className: 'mpp-badge' }, open ? t('running') : t('stopped')),
+            h('span', { className: 'mpp-badge' }, proxy?.managed === true ? t('managed') : t('unmanaged'))),
+          h('div', { className: 'mpp-facts' },
+            h(Fact, { label: t('health'), value: statusLine }),
+            h(Fact, { label: t('uptime'), value: uptime ?? '—' }),
+            h(Fact, {
+              label: t('apiKey'),
+              value: health === null ? '—' : (health.key_configured === true ? t('keyConfigured') : t('keyMissing')),
+            })),
+          h('div', { className: 'mpp-block' },
+            h('span', { className: 'mpp-blockLabel' }, t('models')),
+            models.length === 0
+              ? h('span', { className: 'mpp-empty' }, t('noModels'))
+              : h('div', { className: 'mpp-chips' }, models.map((id) => h('span', { key: id, className: 'mpp-chip' }, id))))),
+        h('div', { className: 'mpp-actions' },
+          h('button', {
+            type: 'button',
+            className: 'mpp-btn mppPrimary',
+            disabled: busy !== null || open,
+            onClick: () => { void act('start'); },
+          }, busy === 'start' ? t('busyStart') : t('start')),
+          h('button', {
+            type: 'button',
+            className: 'mpp-btn mppSecondary',
+            disabled: busy !== null || proxy?.managed !== true,
+            onClick: () => { void act('stop'); },
+          }, busy === 'stop' ? t('busyStop') : t('stop')),
+          h('button', {
+            type: 'button',
+            className: 'mpp-btn mppSecondary',
+            disabled: busy !== null || !open,
+            onClick: () => { void act('tts-test'); },
+          }, busy === 'tts-test' ? t('busyTts') : t('ttsTest')),
+          h('button', {
+            type: 'button',
+            className: 'mpp-btn mppSecondary',
+            disabled: busy !== null,
+            onClick: () => { void runRefresh(); },
+          }, busy === 'refresh' ? t('busyRefresh') : t('refresh'))),
+        notice === null ? null : h('p', { className: `mpp-note ${notice.ok ? 'mppOk' : 'mppErr'}`, role: notice.ok ? 'status' : 'alert' }, notice.text),
+        tts === null ? null : h('p', {
+          className: `mpp-note ${tts.ok ? 'mppOk' : 'mppErr'}`,
+          role: tts.ok ? 'status' : 'alert',
+        }, tts.error === 'reference-sample-missing'
+          ? t('ttsNeedsSample')
+          : tts.error === 'voice-design-description-missing'
+            ? t('ttsNeedsDescription')
+            : tts.error !== undefined && tts.error !== null
+              ? fill(t('ttsError'), { error: String(tts.error) })
+              : typeof tts.status !== 'number'
+                ? fill(t('noticeFailed'), { code: describeCode(t, tts.message, tts) })
+                : tts.ok
+                  ? fill(t('ttsOk'), { status: tts.status, ms: tts.elapsedMs, bytes: tts.bytes })
+                  : fill(t('ttsFailed'), { status: tts.status })),
+        h(ConfigCard, { t, onSaved: load }),
+        h(VoiceInputCard, { t }));
+    }
+
+    /**
+     * The navigation glyph for this section; `currentColor` follows the row's
+     * own text colour, so the selected state needs no extra styling here.
+     * @param props - `size` in pixels and the row's `active` flag.
+     * @returns the waveform icon.
+     */
+    function PanelIcon({ size }) {
+      const edge = Number.isFinite(size) && size > 0 ? size : 16;
+      return h('svg', {
+        width: edge,
+        height: edge,
+        viewBox: '0 0 16 16',
+        fill: 'none',
+        'aria-hidden': 'true',
+        style: { display: 'block', flex: 'none' },
+      },
+      h('path', {
+        d: 'M2.5 6.5v3M5.25 4.25v7.5M8 2.5v11M10.75 5v6M13.5 6.75v2.5',
+        stroke: 'currentColor',
+        strokeWidth: 1.4,
+        strokeLinecap: 'round',
+      }));
+    }
+
+    return {
+      inject: ['slots', 'locale'],
+      apply(ctx) {
+        ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'mimo-proxy-panel: dictionaries');
+        const translate = ctx.locale.bind(NS);
+
+        ctx.effect(() => ctx.slots.inject('settings.section', () => ctx.slots.register({
+          name: 'settings.section',
+          id: SECTION_ID,
+          order: 30,
+          label: () => translate('nav'),
+          locale: NS,
+        }, ProxyPanel)), 'mimo-proxy-panel: settings section');
+
+        ctx.effect(() => ctx.slots.inject('settings.section.icon', () => ctx.slots.register({
+          name: 'settings.section.icon',
+          id: SECTION_ID,
+          order: 30,
+          label: () => translate('nav'),
+        }, PanelIcon)), 'mimo-proxy-panel: settings section icon');
+      },
+    };
+  },
+});
