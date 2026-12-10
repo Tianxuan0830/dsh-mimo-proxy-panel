@@ -5,6 +5,23 @@
 
 All notable changes are documented here. Chinese is the primary language; each entry carries an English summary.
 
+## [1.1.0] - 2026-12-10
+
+一键安装即用：代理内嵌进插件，彻底摆脱外部部署。
+One-click install: the proxy is now embedded in the bundle, with no external deployment.
+
+### 变更 / Changed
+
+- **代理内嵌**：`server.mjs` 的 OpenAI 兼容代理核心移植为插件内的 `proxy.mjs`，由 Host 半在进程内托管并随插件自动启停；不再 spawn 子进程、不再需要 `mimo-openai-proxy` 目录、Node 运行时或任何其他程序。接口协议与独立版完全一致（`/health`、`/v1/models`、`/v1/audio/voices`、`/v1/audio/speech`、`/v1/audio/transcriptions`），第三方 OpenAI 客户端可照常直连 `127.0.0.1:8787`。
+  - *The proxy core is embedded as `proxy.mjs`, owned in-process by the Host half and started with the plugin — no spawned child, no `mimo-openai-proxy` checkout, no extra runtime. The wire protocol is identical to the standalone server.*
+- **配置跨平台化**：配置与参考音频移入 `~/.dsh-mimo-proxy` 数据目录（`MIMO_PROXY_DIR` 可覆盖），删除写死的 `D:\...` 路径；首次运行自动迁移 v1 代理目录里的 `.env` / `panel.json` / 参考音频（含已填的 API Key）。Key、上游、超时保存即生效，仅端口/监听地址变更需重新绑定。
+  - *Settings and the reference sample moved to a portable data directory with one-time migration from a v1 checkout; key/upstream/timeout apply instantly, only host/port rebinds the listener.*
+
+### 修复 / Fixed
+
+- **修复 client 模块注册名**：`client.js` 的 ModuleLoader id 从 `@local/mimo-proxy-panel` 改为包名 `@tianxuan/dsh-mimo-proxy-panel`——DSH 按包名解析 client 模块，id 不符会拒绝加载并让整页显示 "Failed to load plugins"（v1.0.0 的致命缺陷）。
+  - *The client module id now equals the package name, fixing the "Failed to load plugins" page crash of v1.0.0.*
+
 ## [1.0.0] - 2026-12-09
 
 首个公开版本，完整接入 DSH 语音链路。

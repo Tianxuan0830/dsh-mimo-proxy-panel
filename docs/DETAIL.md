@@ -1,25 +1,24 @@
 # MiMo voice proxy
 
-A Settings page that supervises the local OpenAI-compatible proxy
-(`mimo-openai-proxy`) wrapping the Xiaomi MiMo ASR and TTS models.
+A self-contained Settings page for the OpenAI-compatible MiMo voice proxy
+that this bundle embeds. Installing the bundle is all it takes: the proxy
+runs inside the plugin, wraps the Xiaomi MiMo ASR and TTS models, and needs
+no separate checkout, process, or runtime.
 
 ## What it shows
 
-- **Address and state** — the proxy base URL (resolved from the proxy's own
-  `.env`), whether its port accepts connections, and whether this Harness
-  started the process or it was already running elsewhere.
+- **Address and state** — the built-in proxy's base URL, whether its port
+  accepts connections, and whether the built-in proxy serves it or another
+  process already did.
 - **Health** — the `/health` status line, uptime, and whether the API key
   is configured.
-- **Models** — the model ids the proxy reports through `/v1/models`.
+- **Models** — the model ids reported through `/v1/models`.
 
 ## What it does
 
-- **Start proxy** — spawns `server.mjs` from the proxy directory and waits
-  for the port. Refuses when the port already belongs to another process.
-  Starting against a changed port first retires the process this page still
-  owns, so a port edit never leaks an orphan.
-- **Stop proxy** — stops only a process this page started; a proxy you ran
-  yourself is never touched.
+- **Start / Stop proxy** — starts or stops the built-in proxy. Refuses to
+  start when the port already belongs to another process. A port edit
+  rebinds the listener with the new settings.
 - **Test TTS** — sends the saved synthesis text through `/v1/audio/speech`
   assembled the way the selected model's manual prescribes (preset voice for
   `mimo-v2.5-tts`, the stored reference sample for `-voiceclone`, the voice
@@ -28,13 +27,12 @@ A Settings page that supervises the local OpenAI-compatible proxy
   model-specific input is refused before any request is sent, with a hint
   pointing at the field that needs it.
 - **Refresh** — re-reads the live state.
-- **Configuration** — an editable form backed by two files in the proxy
-  directory:
-  - *Proxy settings* write the proxy's `.env`: API key, upstream base URL,
-    host, port, request timeout and verbose logging. Comments, unknown keys
-    and key order are preserved. Saving while this page owns a running proxy
-    restarts it so the new values take effect; anything else is reported as
-    "restart the proxy to apply".
+- **Configuration** — an editable form backed by two files in the plugin's
+  data directory:
+  - *Proxy settings* write `.env`: API key, upstream base URL, host, port,
+    request timeout and verbose logging. Comments, unknown keys and key
+    order are preserved. Key, upstream and timeout apply immediately; a
+    host or port change rebinds the built-in listener.
   - *TTS model input* writes `panel.json`: model (`mimo-v2.5-tts`,
     `-voiceclone`, `-voicedesign`), and then a per-model input block —
     the preset voice picker (built-in manual table merged with the live
@@ -43,19 +41,24 @@ A Settings page that supervises the local OpenAI-compatible proxy
     with its smart text-preview toggle — followed by shared style
     instructions, synthesis text, speed and audio format. Each model
     carries a collapsed **How this model is customized** guide transcribed
-    from the proxy README's chapter 4.
+    from the proxy manual's chapter 4.
+- **Voice input** — registers the `mimo-proxy-asr` recognizer into the
+  Harness speech service (when the voice input bundle is mounted), switches
+  and persists the default recognizer, and runs an end-to-end transcription
+  smoke test.
 
 ## Limitations
 
-- The proxy checkout path defaults to `D:\接受\Deepseek Work\mimo-openai-proxy`
-  and can be overridden with the `MIMO_PROXY_DIR` environment variable of the
-  Harness host process; `MIMO_PROXY_PORT` still overrides the port above
-  `.env`. Every other setting lives in `.env` / `panel.json` and is edited
-  on the page.
+- Settings live in `~/.dsh-mimo-proxy` (override with the `MIMO_PROXY_DIR`
+  environment variable of the Harness host process; `MIMO_PROXY_PORT` still
+  overrides the port above `.env`). On first run the plugin imports any
+  legacy `mimo-openai-proxy` directory it finds, so a v1 key survives the
+  upgrade.
 - All traffic stays same-origin: the page calls `/mimo-proxy/*` routes on
-  the Harness web server, which reach the proxy from the host. The browser
-  never connects to the proxy directly.
+  the Harness web server, which reach the built-in proxy from the host. The
+  browser never connects to the proxy directly, though third-party OpenAI
+  clients may use `http://127.0.0.1:8787` themselves.
 - The API key is shown in clear text to whoever can open this Harness's
   Settings page; it never leaves the host.
-- Starting requires the proxy directory to contain `server.mjs` and the
-  host process to be able to spawn a Node child process.
+- Dictation needs the voice input bundle mounted; the MiMo recognizer is
+  registered automatically when it is.

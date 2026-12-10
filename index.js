@@ -2,50 +2,64 @@
  * MiMo proxy panel — Host half.
  *
  * Everything that must happen outside the browser lives here:
+ *  - owns the embedded OpenAI-compatible proxy (`proxy.mjs`): one in-process
+ *    server per plugin fiber, started automatically when the plugin loads,
+ *    so installing this bundle is enough — no separate `mimo-openai-proxy`
+ *    checkout, no spawned `server.mjs`, no runtime beyond the Harness;
  *  - claims same-origin `/mimo-proxy` routes on the DSH Web server, so the
  *    Settings page never talks to the proxy cross-origin (no CORS involved);
- *  - reads and writes the proxy's `.env` (API key, upstream, port, timeout)
- *    and the panel's own TTS test defaults, so the page can edit them;
- *  - asks the local OpenAI-compatible proxy at 127.0.0.1 for health, model
- *    list, voice presets and one TTS smoke test;
- *  - spawns and stops the proxy process it started itself, never touching a
- *    process another user started. Saving a new `.env` value restarts a
- *    managed proxy so the change actually takes effect.
+ *  - stores the proxy settings (API key, upstream, port, timeout) and the
+ *    panel's TTS test defaults in a per-user data directory that works on
+ *    every platform, migrating any legacy `mimo-openai-proxy` checkout on
+ *    first run so an existing key survives the upgrade;
+ *  - registers the DSH speech provider that forwards dictation recordings to
+ *    the embedded proxy's MiMo ASR model.
  *
- * The proxy checkout path can be overridden with MIMO_PROXY_DIR; every other
- * setting lives in the proxy's own `.env` and is edited through the page.
+ * The data directory is `MIMO_PROXY_DIR` when set, otherwise `~/.dsh-mimo-proxy`.
+ * Saving settings applies key/upstream/timeout changes instantly; a port or
+ * host change restarts the embedded listener so it actually rebinds.
  */
 
-import { spawn } from 'node:child_process'
-import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { connect } from 'node:net'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
+import { createProxyServer } from './proxy.mjs'
 
 /** Route prefix claimed on the DSH Web server; the Client fetches it same-origin. */
 const ROUTE_PREFIX = '/mimo-proxy'
-const PROXY_DIR = process.env.MIMO_PROXY_DIR || 'D:\\接受\\Deepseek Work\\mimo-openai-proxy'
-const PROXY_SCRIPT = 'server.mjs'
-const ENV_FILE = join(PROXY_DIR, '.env')
-const PANEL_FILE = join(PROXY_DIR, 'panel.json')
+/** Cross-platform data directory; `MIMO_PROXY_DIR` overrides it for operators. */
+const DATA_DIR = process.env.MIMO_PROXY_DIR && process.env.MIMO_PROXY_DIR.trim() !== ''
+  ? process.env.MIMO_PROXY_DIR.trim()
+  : join(homedir(), '.dsh-mimo-proxy')
+/**
+ * Old proxy checkouts whose files are imported once when the data directory
+ * is still empty: the v1 default path, the root-user path used on phones, and
+ * the classic `~/mimo-openai-proxy`. Copy only, never delete.
+ */
+const LEGACY_DATA_DIRS = [
+  'D:\\接受\\Deepseek Work\\mimo-openai-proxy',
+  '/root/mimo-openai-proxy',
+  join(homedir(), 'mimo-openai-proxy'),
+].filter((dir) => dir !== DATA_DIR)
+const ENV_FILE = join(DATA_DIR, '.env')
+const PANEL_FILE = join(DATA_DIR, 'panel.json')
 /** voiceclone reference sample stored next to panel.json, written only by the Host. */
-const SAMPLE_FILE = join(PROXY_DIR, 'voice-sample.wav')
+const SAMPLE_FILE = join(DATA_DIR, 'voice-sample.wav')
 const HEALTH_TIMEOUT_MS = 4000
 const TTS_TIMEOUT_MS = 90000
 const ASR_TIMEOUT_MS = 180000
-const STARTUP_WAIT_MS = 12000
-const STARTUP_POLL_MS = 250
-const STOP_WAIT_MS = 4000
 const MAX_BODY_BYTES = 64 * 1024
 /** Upload cap for the voiceclone reference sample (MiMo accepts up to 10 MB). */
 const MAX_SAMPLE_BYTES = 10 * 1024 * 1024
 
-/** This bundle's speech provider id: the recognizer that calls the local proxy. */
+/** This bundle's speech provider id: the recognizer that calls the embedded proxy. */
 const PROXY_PROVIDER_ID = 'mimo-proxy-asr'
 /** MiMo ASR accepts only these hints; the DSH default is `auto`. */
 const SPEECH_LANGUAGES = ['auto', 'zh', 'en']
 const ASR_MODEL = 'mimo-v2.5-asr'
 
-/** `.env` keys the page may edit, and their defaults (mirroring server.mjs). */
+/** `.env` keys the page may edit, and their defaults (mirroring the proxy core). */
 const ENV_DEFAULTS = {
   MIMO_API_KEY: '',
   MIMO_BASE_URL: 'https://token-plan-cn.xiaomimimo.com/v1',
@@ -85,11 +99,11 @@ const ENV_RANGES = {
   MAX_BODY_BYTES: [1, 1073741824],
 }
 
-/** Keys whose new value only reaches the running proxy after a restart. */
-const ENV_RESTART_KEYS = new Set(['MIMO_API_KEY', 'MIMO_BASE_URL', 'HOST', 'PORT', 'MIMO_TIMEOUT_MS', 'MAX_BODY_BYTES', 'LOG_VERBOSE'])
-
-/** The proxy's own env vars are cleared before spawn so `.env` always wins. */
-const PROXY_ENV_KEYS = Object.keys(ENV_DEFAULTS)
+/**
+ * Keys whose new value only reaches the running listener after a rebind.
+ * Key, upstream and timeout are read per request and apply instantly.
+ */
+const ENV_REBIND_KEYS = new Set(['HOST', 'PORT'])
 
 /** Write one JSON response (no-store: the panel is always live state). */
 function sendJson(res, status, payload) {
@@ -144,8 +158,36 @@ function probePort(host, port, timeoutMs = 800) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Configuration files: the proxy's .env and the panel's panel.json     */
+/* Data directory: legacy migration and the .env / panel.json pair      */
 /* ------------------------------------------------------------------ */
+
+/**
+ * Create the data directory and import files from a legacy proxy checkout
+ * once, so upgrading from v1 keeps the saved key and TTS defaults. Only
+ * copies; the legacy directory is never touched.
+ */
+function migrateLegacyData() {
+  try {
+    mkdirSync(DATA_DIR, { recursive: true })
+  } catch {
+    return
+  }
+  for (const name of ['.env', 'panel.json', 'voice-sample.wav']) {
+    const target = join(DATA_DIR, name)
+    if (existsSync(target)) continue
+    for (const dir of LEGACY_DATA_DIRS) {
+      const source = join(dir, name)
+      try {
+        if (existsSync(source)) {
+          copyFileSync(source, target)
+          break
+        }
+      } catch {
+        // Try the next legacy candidate.
+      }
+    }
+  }
+}
 
 /** Read the proxy's `.env` as plain values, falling back to known defaults. */
 function readEnvFile() {
@@ -192,6 +234,7 @@ function writeEnvFile(updates) {
     if (lines.length > 0) lines.push('')
     for (const [key, value] of pending) lines.push(`${key}=${value}`)
   }
+  mkdirSync(DATA_DIR, { recursive: true })
   writeFileSync(ENV_FILE, `${lines.join('\n')}\n`, 'utf8')
 }
 
@@ -212,6 +255,7 @@ function readPanelFile() {
 /** Merge a validated patch into panel.json and return the stored result. */
 function writePanelFile(patch) {
   const panel = { ...readPanelFile(), ...patch }
+  mkdirSync(DATA_DIR, { recursive: true })
   writeFileSync(PANEL_FILE, `${JSON.stringify(panel, null, 2)}\n`, 'utf8')
   return panel
 }
@@ -302,7 +346,7 @@ function runtimeTarget() {
 }
 
 /* ------------------------------------------------------------------ */
-/* Proxy readers                                                        */
+/* Proxy readers (talk to the embedded server over loopback)            */
 /* ------------------------------------------------------------------ */
 
 /** Read `/health`; never throws, reports reachability instead. */
@@ -490,8 +534,8 @@ function validateWave(audio) {
 }
 
 /**
- * Send one recording to the local proxy's OpenAI-compatible transcription
- * endpoint; the proxy wraps the MiMo ASR model.
+ * Send one recording to the proxy's OpenAI-compatible transcription
+ * endpoint; the embedded core wraps the MiMo ASR model.
  * @param base - proxy origin, e.g. `http://127.0.0.1:8787`.
  * @param audio - validated WAV bytes.
  * @param language - `auto` | `zh` | `en`.
@@ -536,7 +580,7 @@ async function transcribeAsr(base, audio, language, prompt) {
 
 /**
  * The speech provider this bundle contributes to the DSH voice input
- * subsystem: one cloud recognizer that forwards recordings to the local
+ * subsystem: one cloud recognizer that forwards recordings to the embedded
  * OpenAI-compatible proxy, which wraps the MiMo ASR model.
  * @returns a `SpeechProvider` accepted by `ctx.speechToText.register()`.
  */
@@ -618,12 +662,109 @@ const collectSpeechInput = async (target, speech) => {
 export const inject = ['webServer']
 
 /**
- * Claim `/mimo-proxy` and own the proxy child process for this plugin fiber.
+ * Claim `/mimo-proxy` and own the embedded proxy for this plugin fiber.
  * @param ctx - the Host plugin context.
  */
 export function apply(ctx) {
   const webServer = ctx.webServer
-  const state = { child: null, startedAt: 0 }
+
+  // One migration per machine: import a legacy checkout into DATA_DIR once.
+  migrateLegacyData()
+
+  /**
+   * The live proxy configuration: key, upstream and timeout are read per
+   * request, so saving them takes effect immediately; only a host/port
+   * change rebinds the listener.
+   */
+  const configRef = { current: {} }
+  const refreshProxyConfig = () => {
+    const env = readEnvFile()
+    configRef.current = {
+      baseUrl: env.MIMO_BASE_URL,
+      apiKey: env.MIMO_API_KEY,
+      timeoutMs: Number(env.MIMO_TIMEOUT_MS) || 180000,
+      maxBodyBytes: Number(env.MAX_BODY_BYTES) || 67108864,
+      verbose: env.LOG_VERBOSE === '1',
+    }
+  }
+  refreshProxyConfig()
+
+  const proxyLog = (...args) => {
+    const logger = typeof ctx.logger?.info === 'function' ? ctx.logger : null
+    if (logger !== null) logger.info('mimo-proxy:', ...args)
+  }
+
+  /** The embedded proxy instance this plugin started, while it is listening. */
+  const state = { proxy: null, startedAt: 0 }
+  const managedProxy = () => (state.proxy !== null && state.proxy.server.listening ? state.proxy : null)
+
+  /** Stop the embedded proxy, if any, and forget it. */
+  const stopProxy = async () => {
+    const proxy = state.proxy
+    if (proxy === null) return { ok: false, message: 'not-managed' }
+    state.proxy = null
+    if (!proxy.server.listening) return { ok: false, message: 'not-running' }
+    await proxy.close()
+    return { ok: true, message: 'stopped' }
+  }
+
+  /**
+   * Start the embedded proxy once against the current `.env` target. A
+   * managed listener on an old port is stopped first, so a port change never
+   * leaks a socket. A port already serving something else is left untouched.
+   * @param target - from runtimeTarget().
+   */
+  const startProxy = async (target) => {
+    const existing = managedProxy()
+    if (existing !== null) {
+      if (await probePort(target.host, target.port)) return { ok: false, message: 'already-running' }
+      await stopProxy()
+    } else if (await probePort(target.host, target.port)) {
+      return { ok: false, message: 'port-in-use' }
+    }
+    const proxy = createProxyServer({ config: configRef, log: proxyLog })
+    const result = await proxy.listen(target.host, target.port)
+    if (!result.ok) return result
+    state.proxy = proxy
+    state.startedAt = Date.now()
+    return { ok: true, message: 'started' }
+  }
+
+  /**
+   * One in-flight start shared by the auto-start below and the page's own
+   * Start action, so a click during boot never binds the port twice.
+   */
+  let starting = null
+  const startOnce = (target) => {
+    if (starting === null) {
+      starting = Promise.resolve()
+        .then(() => startProxy(target))
+        .finally(() => { starting = null })
+    }
+    return starting
+  }
+
+  /**
+   * Bring the embedded proxy up once per DSH start, in the background: voice
+   * input and the panel are dead until something listens on the proxy port,
+   * and nothing else starts it. A proxy somebody else already serves on the
+   * port is detected by the probe and left untouched, exactly like the Start
+   * button would.
+   */
+  const autoStart = async () => {
+    try {
+      const target = runtimeTarget()
+      if (await probePort(target.host, target.port)) return
+      const result = await startOnce(target)
+      if (!result.ok) {
+        const logger = typeof ctx.logger?.warn === 'function' ? ctx.logger : null
+        if (logger !== null) logger.warn(`mimo-proxy-panel: auto-start skipped (${result.message})`)
+      }
+    } catch (error) {
+      const logger = typeof ctx.logger?.warn === 'function' ? ctx.logger : null
+      if (logger !== null) logger.warn('mimo-proxy-panel: auto-start failed', error)
+    }
+  }
 
   /**
    * The DSH speech service, once the voice input bundle has mounted it, and
@@ -658,142 +799,21 @@ export function apply(ctx) {
     })
   }
 
-  /** The child this plugin started, only while it is still alive. */
-  const managedChild = () => (state.child !== null && state.child.exitCode === null ? state.child : null)
-
-  /** Stop the managed child, if any, and forget it. */
-  const stopChild = async () => {
-    const child = state.child
-    if (child === null) return { ok: false, message: 'not-managed' }
-    state.child = null
-    if (child.exitCode !== null) return { ok: false, message: 'not-running' }
-    await new Promise((resolve) => {
-      let settled = false
-      const finish = () => {
-        if (settled) return
-        settled = true
-        resolve()
-      }
-      child.once('exit', finish)
-      try {
-        child.kill()
-      } catch {
-        finish()
-      }
-      const timer = setTimeout(() => {
-        try {
-          child.kill('SIGKILL')
-        } catch {
-          // The process already went away between the two attempts.
-        }
-        finish()
-      }, STOP_WAIT_MS)
-      if (typeof timer.unref === 'function') timer.unref()
-    })
-    return { ok: true, message: 'stopped' }
-  }
-
-  /**
-   * Start the proxy once against the current `.env` target. A managed child
-   * on an old port is stopped first, so a port change never leaks a process.
-   * @param target - from runtimeTarget().
-   */
-  const startProxy = async (target) => {
-    const existing = managedChild()
-    if (existing !== null) {
-      if (await probePort(target.host, target.port)) return { ok: false, message: 'already-running' }
-      await stopChild()
-    } else if (await probePort(target.host, target.port)) {
-      return { ok: false, message: 'port-in-use' }
-    }
-    if (!existsSync(join(PROXY_DIR, PROXY_SCRIPT))) return { ok: false, message: 'script-missing' }
-    // Electron's own executable runs Node scripts with ELECTRON_RUN_AS_NODE=1;
-    // a plain `dsh web` process already is a Node executable. The proxy's own
-    // env vars are cleared so its .env file is the single source of truth.
-    const executable = process.env.DSH_NODE_EXECUTABLE || process.execPath
-    const childEnv = { ...process.env }
-    for (const key of PROXY_ENV_KEYS) delete childEnv[key]
-    let child
-    try {
-      child = spawn(executable, [PROXY_SCRIPT], {
-        cwd: PROXY_DIR,
-        env: { ...childEnv, ELECTRON_RUN_AS_NODE: '1' },
-        stdio: 'ignore',
-        windowsHide: true,
-      })
-    } catch (error) {
-      return { ok: false, message: 'spawn-failed', error: error instanceof Error ? error.message : String(error) }
-    }
-    state.child = child
-    state.startedAt = Date.now()
-    let exited = null
-    child.once('exit', (code, signal) => {
-      exited = { code, signal }
-      if (state.child === child) state.child = null
-    })
-    child.once('error', (error) => {
-      exited = { code: null, signal: null, error: error instanceof Error ? error.message : String(error) }
-    })
-    const deadline = Date.now() + STARTUP_WAIT_MS
-    while (Date.now() < deadline) {
-      if (exited !== null) return { ok: false, message: 'exited', exit: exited }
-      if (await probePort(target.host, target.port)) return { ok: true, message: 'started' }
-      await new Promise((resolve) => setTimeout(resolve, STARTUP_POLL_MS))
-    }
-    await stopChild()
-    return { ok: false, message: 'timeout' }
-  }
-
-  /**
-   * One in-flight start shared by the auto-start below and the page's own
-   * Start/restart actions, so a click during boot never spawns a second
-   * server.mjs against the same port.
-   */
-  let starting = null
-  const startOnce = (target) => {
-    if (starting === null) {
-      starting = Promise.resolve()
-        .then(() => startProxy(target))
-        .finally(() => { starting = null })
-    }
-    return starting
-  }
-
-  /**
-   * Bring the proxy up once per DSH start, in the background: voice input and
-   * the panel are dead until something listens on the proxy port, and nothing
-   * else starts it. An externally started proxy is detected by the probe and
-   * left untouched, exactly like the Start button would.
-   */
-  const autoStart = async () => {
-    try {
-      const target = runtimeTarget()
-      if (await probePort(target.host, target.port)) return
-      const result = await startOnce(target)
-      if (!result.ok) {
-        const logger = typeof ctx.logger?.warn === 'function' ? ctx.logger : null
-        if (logger !== null) logger.warn(`mimo-proxy-panel: auto-start skipped (${result.message})`)
-      }
-    } catch (error) {
-      const logger = typeof ctx.logger?.warn === 'function' ? ctx.logger : null
-      if (logger !== null) logger.warn('mimo-proxy-panel: auto-start failed', error)
-    }
-  }
-
   /** Everything the panel renders, assembled on the Host. */
   const collectState = async (target) => {
     const [portOpen, health] = await Promise.all([probePort(target.host, target.port), readHealth(target.base)])
     const models = portOpen && health.reachable ? await readModels(target.base) : []
-    const child = managedChild()
+    const proxy = managedProxy()
     return {
       proxy: {
         baseUrl: target.base,
         host: target.host,
         port: target.port,
-        dir: PROXY_DIR,
-        managed: child !== null,
-        pid: child === null ? null : child.pid ?? null,
-        startedAt: child === null ? null : state.startedAt,
+        dir: DATA_DIR,
+        embedded: true,
+        managed: proxy !== null,
+        pid: null,
+        startedAt: proxy === null ? null : state.startedAt,
       },
       port: { open: portOpen },
       health: health.reachable ? health.health ?? null : null,
@@ -891,13 +911,16 @@ export function apply(ctx) {
         const before = readEnvFile()
         if (Object.keys(check.env).length > 0) writeEnvFile(check.env)
         const panel = Object.keys(check.panel).length > 0 ? writePanelFile(check.panel) : readPanelFile()
-        const changedEnv = Object.keys(check.env).filter((key) => ENV_RESTART_KEYS.has(key) && before[key] !== check.env[key])
-        const needsRestart = changedEnv.length > 0
-        // A managed proxy picks up the new .env immediately; anything else the
-        // page cannot restart is left alone and reported as needsRestart.
+        // Key, upstream, timeout and friends are read per request: just
+        // refresh the live reference and they apply at once.
+        refreshProxyConfig()
+        const changedEnv = Object.keys(check.env).filter((key) => before[key] !== check.env[key])
+        const needsRebind = changedEnv.some((key) => ENV_REBIND_KEYS.has(key))
+        // A managed listener rebinds automatically; anything else serving the
+        // port is left alone and reported as needsRestart.
         let restart = null
-        if (needsRestart && managedChild() !== null) {
-          const stopped = await stopChild()
+        if (needsRebind && managedProxy() !== null) {
+          const stopped = await stopProxy()
           const started = stopped.ok ? await startOnce(runtimeTarget()) : { ok: false, message: 'not-stopped' }
           restart = { attempted: true, stopped: stopped.ok, started: started.ok, message: started.message }
         }
@@ -905,7 +928,7 @@ export function apply(ctx) {
         sendJson(res, 200, {
           ok: true,
           changed: { env: changedEnv, panel: Object.keys(check.panel) },
-          needsRestart,
+          needsRestart: needsRebind,
           restart,
           state: await collectState(target),
           config: await collectConfig(target),
@@ -928,7 +951,7 @@ export function apply(ctx) {
           sendJson(res, 400, { ok: false, message: 'bad-body' })
           return
         }
-        const result = await stopChild()
+        const result = await stopProxy()
         sendJson(res, result.ok ? 200 : 409, { ...result, state: await collectState(runtimeTarget()) })
         return
       }
@@ -989,6 +1012,7 @@ export function apply(ctx) {
         const rawName = typeof body.name === 'string' && body.name.trim() !== '' ? body.name.trim() : 'sample.wav'
         const name = rawName.replace(/[^\w.\-一-鿿 ]+/g, '').slice(0, 120) || 'sample.wav'
         try {
+          mkdirSync(DATA_DIR, { recursive: true })
           writeFileSync(SAMPLE_FILE, bytes)
         } catch (error) {
           sendJson(res, 500, { ok: false, message: 'sample-write-failed', error: error instanceof Error ? error.message : String(error) })
@@ -1055,24 +1079,18 @@ export function apply(ctx) {
     }
   }
 
-  // One effect owns the route and the child process: unloading the plugin
+  // One effect owns the route and the embedded proxy: unloading the plugin
   // releases both, and a request never observes a half-registered route.
   ctx.effect(() => {
     const disposeRoute = webServer.register({ kind: 'prefix', path: ROUTE_PREFIX, handler: handle })
     return () => {
       disposeRoute()
-      const child = state.child
-      state.child = null
-      if (child !== null && child.exitCode === null) {
-        try {
-          child.kill()
-        } catch {
-          // Already gone; disposal is best effort.
-        }
-      }
+      const proxy = state.proxy
+      state.proxy = null
+      if (proxy !== null) void proxy.close()
     }
-  }, 'mimo-proxy-panel: /mimo-proxy routes and child process')
+  }, 'mimo-proxy-panel: /mimo-proxy routes and embedded proxy')
 
-  // Fire and forget: apply must not block DSH startup on a 12 s port poll.
+  // Fire and forget: apply must not block DSH startup on a port probe.
   void autoStart()
 }

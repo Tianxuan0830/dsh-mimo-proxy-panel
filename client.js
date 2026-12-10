@@ -1,18 +1,20 @@
 /**
  * MiMo proxy panel — Client half.
  *
- * One settings page that supervises the local OpenAI-compatible proxy the
- * Host half owns: live state plus an editable configuration card. Every read
- * and action goes to the same-origin `/mimo-proxy/*` routes, so the browser
- * never talks to the proxy cross-origin and no CORS or credential handling
- * exists here.
+ * One settings page that supervises the embedded OpenAI-compatible proxy
+ * the Host half owns: live state plus an editable configuration card. Every
+ * read and action goes to the same-origin `/mimo-proxy/*` routes, so the
+ * browser never talks to the proxy cross-origin and no CORS or credential
+ * handling exists here.
  *
  * The page renders its own theme-token styles as a React child, so unmounting
  * the section removes them with it; no stylesheet outlives the contribution.
  */
 
 window.__ModuleLoader__.load({
-  id: '@local/mimo-proxy-panel',
+  // The loader resolves the factory by package name (see the DSH UI plugin
+  // docs): the id must equal package.json's name or the page refuses to load.
+  id: '@tianxuan/dsh-mimo-proxy-panel',
   factory(require) {
     const React = require('react');
     const h = React.createElement;
@@ -50,13 +52,13 @@ window.__ModuleLoader__.load({
     const en = {
       nav: 'MiMo proxy',
       title: 'MiMo voice proxy',
-      intro: 'Supervises the local OpenAI-compatible proxy that wraps the Xiaomi MiMo ASR and TTS models. The page reads it through this Harness, never across origins.',
+      intro: 'Supervises the built-in OpenAI-compatible proxy that wraps the Xiaomi MiMo ASR and TTS models. It runs inside this plugin — installing the bundle is all it takes. The page reads it through this Harness, never across origins.',
       address: 'Address',
       state: 'State',
       running: 'Running',
       stopped: 'Not running',
-      managed: 'Started by this page',
-      unmanaged: 'Running outside this page',
+      managed: 'Built-in',
+      unmanaged: 'External process',
       health: 'Health',
       healthUnknown: 'No health response',
       healthUnreachable: 'Unreachable',
@@ -82,7 +84,7 @@ window.__ModuleLoader__.load({
       noticeFailed: 'The proxy refused this action: {code}',
       loadFailed: 'Could not read the proxy state: {error}',
       configTitle: 'Configuration',
-      configIntro: 'Stored in the proxy directory: the proxy settings edit .env, the TTS defaults edit panel.json.',
+      configIntro: 'Stored in the plugin data directory: the proxy settings edit .env, the TTS defaults edit panel.json.',
       groupProxy: 'Proxy settings',
       groupTts: 'TTS model input',
       labelBaseUrl: 'Upstream base URL',
@@ -108,24 +110,22 @@ window.__ModuleLoader__.load({
       saveFailed: 'Saving failed: {error}',
       configLoadFailed: 'Could not read the configuration: {error}',
       voicesOffline: 'Start the proxy to load the live voice presets; the built-in table is used meanwhile.',
-      restartHint: 'Changes to the key, upstream, port or timeout apply after a proxy restart.',
+      restartHint: 'The key, upstream and timeout apply immediately; a port change rebinds the built-in proxy.',
       codeStarted: 'it started',
       codeStopped: 'it stopped',
       'codePort-in-use': 'the port already belongs to another process',
       'codeAlready-running': 'it is already running',
-      'codeScript-missing': 'server.mjs is missing from the proxy directory',
-      'codeSpawn-failed': 'the process could not be spawned',
-      'codeExited': 'the process exited right away',
-      'codeTimeout': 'it did not open the port in time',
-      'codeNot-managed': 'that process was not started by this page',
+      'codeListen-failed': 'the built-in proxy could not open its port',
+      'codeNot-managed': 'there is no built-in proxy to stop',
       'codeNot-running': 'the proxy is not running',
+      'codeNot-stopped': 'the old listener did not stop',
       'codeBad-body': 'the request body was rejected',
       'codeBad-value': 'the {key} value was rejected',
       'codeInternal': 'the Host reported an internal error',
       'codeNot-found': 'the route was not found',
       codeUnknown: 'unexpected reply {code}',
       inputTitle: 'Voice input',
-      inputIntro: 'Sets what the Harness dictate button uses: recognition engine, language hint and transcription style, persisted through the Harness speech service. The MiMo proxy engine needs the proxy below running.',
+      inputIntro: 'Sets what the Harness dictate button uses: recognition engine, language hint and transcription style, persisted through the Harness speech service. The MiMo proxy engine calls the built-in proxy below.',
       labelLanguage: 'Language',
       labelAsrPrompt: 'Transcription hint',
       asrPromptPlaceholder: 'Optional style hint forwarded to MiMo, e.g. “Use technical terms.”',
@@ -168,7 +168,7 @@ window.__ModuleLoader__.load({
       guideTts: 'Preset-voice synthesis with real streaming and a singing mode.\n· Style instructions: natural language in the field above; they are never spoken aloud.\n· Inline tags inside the test phrase: (happy)Great!, (sing)lyrics, [speed up], (tense, deep breath).\n· Director mode: describe role / scene / guidance as three parts.\n· Speed 0.25–4 is translated into a natural-language hint.\nDoes not support voice design or voice cloning.',
       guideClone: '· Upload a few clear seconds of reference audio (WAV/MP3, ≤10 MB); no training needed.\n· Style instructions are optional.\n· Does not support singing, preset voices or voice design.\n· Streaming currently falls back to one-shot delivery.\n· Without a stored sample the test asks you to upload one first.',
       guideDesign: '· Describe the voice in 1–4 sentences: gender, age, timbre, mood, pace, persona, scene.\n· Keep it consistent — avoid contradictory traits and post-processing words like reverb or echo.\n· This model rejects the preset voice field; the description above decides the voice.\n· With smart text preview on, the utterance text is polished before synthesis.',
-      guideCommon: '· Model, voice, style, speed and format are stored in panel.json; Save applies them to the test and to synthesis.\n· Formats: mp3 / wav.\n· Full parameter manual: README.md chapter 4 in the proxy directory.',
+      guideCommon: '· Model, voice, style, speed and format are stored in panel.json; Save applies them to the test and to synthesis.\n· Formats: mp3 / wav.\n· Full parameter manual: README.md chapter 4 of this bundle.',
       genderFemale: 'Female',
       genderMale: 'Male',
       langCluster: 'Cluster-dependent',
@@ -180,13 +180,13 @@ window.__ModuleLoader__.load({
     const zh = {
       nav: 'MiMo 代理',
       title: 'MiMo 语音代理',
-      intro: '管理包裹小米 MiMo ASR/TTS 模型的本地 OpenAI 兼容代理。本页经由 Harness 同源访问，不跨域直连。',
+      intro: '管理包裹小米 MiMo ASR/TTS 模型的内置 OpenAI 兼容代理。代理随插件内嵌运行，装好即用。本页经由 Harness 同源访问，不跨域直连。',
       address: '地址',
       state: '状态',
       running: '运行中',
       stopped: '未运行',
-      managed: '由本页启动',
-      unmanaged: '本页之外启动',
+      managed: '内置代理',
+      unmanaged: '外部进程',
       health: '健康检查',
       healthUnknown: '没有健康响应',
       healthUnreachable: '无法连通',
@@ -212,7 +212,7 @@ window.__ModuleLoader__.load({
       noticeFailed: '代理拒绝了这次操作：{code}',
       loadFailed: '读取代理状态失败：{error}',
       configTitle: '配置',
-      configIntro: '保存在代理目录：代理设置写入 .env，TTS 默认值写入 panel.json。',
+      configIntro: '保存在插件数据目录：代理设置写入 .env，TTS 默认值写入 panel.json。',
       groupProxy: '代理设置',
       groupTts: 'TTS 模型输入',
       labelBaseUrl: '上游地址',
@@ -238,24 +238,22 @@ window.__ModuleLoader__.load({
       saveFailed: '保存失败：{error}',
       configLoadFailed: '读取配置失败：{error}',
       voicesOffline: '启动代理后加载在线音色预设；在此之前使用内置音色表。',
-      restartHint: 'Key、上游、端口、超时的改动需重启代理后生效。',
+      restartHint: 'Key、上游、超时即时生效；端口改动会自动重启内置代理。',
       codeStarted: '已启动',
       codeStopped: '已停止',
       'codePort-in-use': '端口已被其他进程占用',
       'codeAlready-running': '代理已在运行',
-      'codeScript-missing': '代理目录里找不到 server.mjs',
-      'codeSpawn-failed': '进程拉不起来',
-      'codeExited': '进程立刻退出了',
-      'codeTimeout': '没能按时打开端口',
-      'codeNot-managed': '那个进程不是本页启动的',
+      'codeListen-failed': '内置代理没能绑定端口',
+      'codeNot-managed': '没有可停止的内置代理',
       'codeNot-running': '代理没有在运行',
+      'codeNot-stopped': '旧监听没能停下',
       'codeBad-body': '请求体被拒绝',
       'codeBad-value': '{key} 的值不合法',
       'codeInternal': 'Host 报告内部错误',
       'codeNot-found': '路由不存在',
       codeUnknown: '意外的响应 {code}',
       inputTitle: '语音输入',
-      inputIntro: '配置 Harness 听写按钮所用的识别引擎、语言提示与转写风格，经由 Harness 语音服务持久化。选 MiMo 代理引擎时需要下方代理在运行。',
+      inputIntro: '配置 Harness 听写按钮所用的识别引擎、语言提示与转写风格，经由 Harness 语音服务持久化。MiMo 代理引擎调用下方的内置代理。',
       labelLanguage: '识别语言',
       labelAsrPrompt: '转写提示',
       asrPromptPlaceholder: '可选的风格提示，会转发给 MiMo，例如「使用专业术语」',
@@ -298,7 +296,7 @@ window.__ModuleLoader__.load({
       guideTts: '预置音色合成，支持真流式与唱歌模式。\n· 风格指令：写在上方输入框，自然语言即可，不会被念出来。\n· 行内标签：直接写进测试文本，如 (开心)太好了！、(唱歌)歌词、[语速加快]、（紧张，深呼吸）。\n· 导演模式：按角色 / 场景 / 指导三段式描述。\n· 语速 0.25–4，代理会翻译成自然语言语速提示。\n不支持音色设计与音色复刻。',
       guideClone: '· 上传几秒清晰的参考音频（WAV/MP3，≤10MB），无需训练。\n· 风格指令可选填。\n· 不支持唱歌、预置音色与音色设计。\n· 流式当前为兼容模式：推理完成后一次性返回。\n· 没有保存参考音频时，测试会提示先上传。',
       guideDesign: '· 音色描述写 1–4 句：性别/年龄/音质/情绪/语速/人设/场景。\n· 保持一致、避免互相矛盾的特征，别写混响、回声等后期处理词。\n· 该模型不接受预置音色字段，声音完全由上方描述决定。\n· 开启智能润色后，播报文本会先被改写再合成。',
-      guideCommon: '· 模型、音色、风格、语速与格式保存在 panel.json，点「保存」后立即用于测试与合成。\n· 音频格式：mp3 / wav。\n· 完整参数手册：代理目录 README.md 第 4 章。',
+      guideCommon: '· 模型、音色、风格、语速与格式保存在 panel.json，点「保存」后立即用于测试与合成。\n· 音频格式：mp3 / wav。\n· 完整参数手册：插件包 README.md 第 4 章。',
       genderFemale: '女',
       genderMale: '男',
       langCluster: '随集群',

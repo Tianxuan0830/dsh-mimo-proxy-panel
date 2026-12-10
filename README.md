@@ -10,15 +10,15 @@
 
 ## 简介
 
-`dsh-mimo-proxy-panel` 是一个 DSH bundle 插件（`@local/mimo-proxy-panel`），在 Harness 的**设置页**新增一个专属面板，用来管理包裹小米 MiMo 语音模型的本地代理 [`mimo-openai-proxy`](../mimo-openai-proxy)（独立项目，零依赖 Node 单文件）：
+`dsh-mimo-proxy-panel` 是一个 DSH bundle 插件（`@tianxuan/dsh-mimo-proxy-panel`），在 Harness 的**设置页**新增一个专属面板，管理**内嵌在插件里**的 MiMo OpenAI 兼容语音代理——装好插件即用，无需另行部署 [`mimo-openai-proxy`](../mimo-openai-proxy)、Node 或任何其他程序：
 
 - **监督**：代理地址、端口连通性、`/health` 健康状态、`/v1/models` 模型列表；
-- **启停**：一键启动/停止由本面板托管的代理进程（你自己启动的进程永远不会被误停）；
-- **配置**：在线编辑代理的 `.env`（API Key、上游地址、端口、超时、日志）与 `panel.json`（TTS 测试默认值），保存后自动重启生效；
+- **启停**：一键启动/停止内置代理（你自己启动的外部进程永远不会被误停）；
+- **配置**：在线编辑代理设置（API Key、上游地址、端口、超时、日志）与 `panel.json`（TTS 测试默认值），Key/上游/超时保存即生效；
 - **接入语音输入**：向 DSH 的 `ctx.speechToText` 注册 `mimo-proxy-asr` 识别器，可一键设为默认识别器；
 - **TTS 冒烟测试**：按所选模型的规范组装请求，在线试听并显示耗时与字节数。
 
-**English:** A DSH settings-page bundle that supervises the local `mimo-openai-proxy` process (health, models, start/stop), edits its `.env` / `panel.json` online, registers an `mimo-proxy-asr` speech-recognition provider into DSH, and runs per-model TTS smoke tests.
+**English:** A self-contained DSH settings-page bundle: the OpenAI-compatible MiMo voice proxy runs inside the plugin (health, models, start/stop), its settings and per-model TTS inputs are edited online, an `mimo-proxy-asr` provider is registered into DSH voice input, and per-model TTS smoke tests run against the built-in proxy.
 
 ---
 
@@ -34,16 +34,16 @@
 
 ### 2. 代理启停
 
-- **启动**：从代理目录拉起 `server.mjs` 并等待端口就绪；端口已被占用时拒绝启动，避免双重监听；
-- **停止**：只停止本面板启动的进程；
-- **端口变更**：保存新端口时先回收本面板持有的旧进程，绝不留下孤儿进程。
+- **启动**：启动插件内置的代理服务并绑定端口；端口已被占用时拒绝启动，避免双重监听；
+- **停止**：只停止内置代理，外部进程不受影响；
+- **端口变更**：保存新端口时自动解绑旧端口、按新配置重新监听。
 
-### 3. 配置编辑（在线保存，自动重启）
+### 3. 配置编辑（在线保存，即时生效）
 
-- **代理设置 → `.env`**：`MIMO_API_KEY`、上游 `MIMO_BASE_URL`、`HOST`、`PORT`、`MIMO_TIMEOUT_MS`、`LOG_VERBOSE`。保留注释、未知键与键序；白名单校验，拒绝换行注入与非法端口/数值。
+- **代理设置 → `.env`**：`MIMO_API_KEY`、上游 `MIMO_BASE_URL`、`HOST`、`PORT`、`MIMO_TIMEOUT_MS`、`LOG_VERBOSE`。保留注释、未知键与键序；白名单校验，拒绝换行注入与非法端口/数值。Key、上游、超时保存后立即生效，端口/监听地址改动自动重新绑定。
 - **TTS 模型输入 → `panel.json`**：模型选择、按模型切换的输入区（见下节）、风格指令、合成文本、语速、音频格式。
 
-**English:** The form edits the proxy's `.env` (key, upstream, host, port, timeout, logging) and `panel.json` (per-model TTS inputs), validated against a whitelist and persisted with comments/order preserved; saving restarts a proxy this page owns.
+**English:** The form edits `.env` (key, upstream, host, port, timeout, logging) and `panel.json` (per-model TTS inputs), validated against a whitelist and persisted with comments/order preserved; key/upstream/timeout apply instantly, a port change rebinds the built-in proxy.
 
 ### 4. 按模型切换的 TTS 输入界面（依 MiMo TTS 模型讲解手册）
 
@@ -76,22 +76,22 @@
    │  同源 fetch /mimo-proxy/*（无 CORS）
    ▼
 DSH Web 服务器 ──► 本插件 Host 半（index.js）
-   │                    ├─ 读写 .env / panel.json
-   │                    ├─ 托管 server.mjs 子进程
+   │                    ├─ 读写数据目录 ~/.dsh-mimo-proxy（.env / panel.json）
+   │                    ├─ 内嵌代理核心（proxy.mjs → 127.0.0.1:8787）
    │                    └─ ctx.speechToText.register('mimo-proxy-asr')
    ▼
-mimo-openai-proxy（127.0.0.1:8787）
+内嵌 OpenAI 兼容代理（/v1/models、/v1/audio/speech、/v1/audio/transcriptions）
    ▼
-小米 MiMo Token Plan 上游（ASR / TTS）
+小米 MiMo Token Plan 上游（chat/completions）
 ```
 
-所有流量保持同源：浏览器只访问 Harness Web 服务器上的 `/mimo-proxy/*` 路由，由 Host 半在本机访问代理，**从不直连 `127.0.0.1:8787`**。
+所有流量保持同源：浏览器只访问 Harness Web 服务器上的 `/mimo-proxy/*` 路由，由 Host 半在本机访问内置代理，**从不直连 `127.0.0.1:8787`**。代理核心 `proxy.mjs` 与独立项目 [`mimo-openai-proxy`](../mimo-openai-proxy) 的 `server.mjs` 协议完全一致，第三方 OpenAI 客户端也可直接连 `127.0.0.1:8787`。
 
 ---
 
 ## 安装
 
-前提：已部署 [`mimo-openai-proxy`](../mimo-openai-proxy)（含 `.env` 与 `server.mjs`）。
+**无需任何前提**：代理内嵌在插件里，不用部署 `mimo-openai-proxy`、不用安装 Node 或其他任何程序，装好即自动运行。
 
 ### 方式一：插件管理器安装（推荐）
 
@@ -133,9 +133,9 @@ New-Item -ItemType SymbolicLink `
   -Target (Get-Location)
 ```
 
-代理目录默认取 `D:\接受\Deepseek Work\mimo-openai-proxy`，可用环境变量 `MIMO_PROXY_DIR` 覆盖；`MIMO_PROXY_PORT` 可覆盖 `.env` 中的端口。
+配置数据存放在 `~/.dsh-mimo-proxy`（Windows 即 `%USERPROFILE%\.dsh-mimo-proxy`）：`.env` 存代理设置、`panel.json` 存 TTS 默认值、`voice-sample.wav` 存克隆参考音频。从 v1 升级时会**自动迁移**旧代理目录里的配置（含已填的 API Key），无需手动操作。环境变量 `MIMO_PROXY_DIR` 可改数据目录，`MIMO_PROXY_PORT` 可覆盖 `.env` 中的端口。
 
-**English:** Prerequisite: a running [`mimo-openai-proxy`](../mimo-openai-proxy). Recommended: install the bundle `@tianxuan/dsh-mimo-proxy-panel` from npm through DSH's plugin manager (or `npm install` it into your profile and list it in `dsh.profile.bundles`); clone-and-link works for development. `MIMO_PROXY_DIR` / `MIMO_PROXY_PORT` override the proxy location and port.
+**English:** No prerequisites — the proxy is embedded in the bundle. Install `@tianxuan/dsh-mimo-proxy-panel` through DSH's plugin manager (or `npm install` it into your profile); clone-and-link works for development. Settings live in `~/.dsh-mimo-proxy` and are migrated automatically from a legacy v1 proxy directory on first run. `MIMO_PROXY_DIR` / `MIMO_PROXY_PORT` override the data directory and the port.
 
 ---
 
@@ -163,6 +163,7 @@ New-Item -ItemType SymbolicLink `
 | 2026-12-09 | **TTS 界面重做**：按三模型动态切换输入界面 + 每模型使用说明 | Per-model dynamic TTS inputs with usage guides |
 | 2026-12-09 | **发布 v1.0.0**：建立 GitHub 仓库，补齐 README / CHANGELOG / Release | Published v1.0.0 with README, CHANGELOG and GitHub Release |
 | 2026-12-09 | **发布 npm**：`@tianxuan/dsh-mimo-proxy-panel`（MIT），改名同步本地 profile | Published `@tianxuan/dsh-mimo-proxy-panel` to npm (MIT), renamed local profile link |
+| 2026-12-10 | **发布 v1.1.0**：代理内嵌进插件、一键安装即用；修复 client 模块注册名（Failed to load plugins 根因）、去除写死路径、配置跨平台化并自动迁移 | v1.1.0: self-contained embedded proxy — one-click install, fixed the client module id, portable data dir with automatic migration |
 
 > 完整变更记录见 [CHANGELOG.md](CHANGELOG.md)。Complete changes: see [CHANGELOG.md](CHANGELOG.md).
 
@@ -170,7 +171,7 @@ New-Item -ItemType SymbolicLink `
 
 ## 相关项目
 
-- [`mimo-openai-proxy`](../mimo-openai-proxy) — 零依赖 Node 单文件代理，把小米 MiMo Token Plan 的 ASR/TTS 包装成 OpenAI 兼容接口（本插件的管理对象）。
+- [`mimo-openai-proxy`](../mimo-openai-proxy) — 同一代理核心的独立命令行版（**可选**）：只在需要于插件之外单独跑一个 OpenAI 兼容服务时使用。本插件已内嵌该代理，正常安装不需要它。
 
 ## 许可
 
