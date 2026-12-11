@@ -5,6 +5,29 @@
 
 All notable changes are documented here. Chinese is the primary language; each entry carries an English summary.
 
+## [1.4.0] - 2026-12-11
+
+自定义音色库：克隆或文字设计创建命名音色，复制调用链接即可在任何客户端按名称调用。
+A custom voice library: create named voices by cloning or describing them, copy the call example, and call them by name anywhere.
+
+### 新增 / Added
+
+- **音色库 API**：新增 `GET / POST / PUT / DELETE /mimo-proxy/voices` 与 `GET /mimo-proxy/voices/audio?id=`——创建（克隆上传归一化后的样本 / 设计提交文字描述）、内联重命名、删除、按需取回克隆样本试听；名称 1–40 字符且不得与预置音色重名，错误码（`voice-name-taken`、`voice-name-reserved`、`voice-invalid-name`、`voice-description-missing`、`bad-kind`、`bad-base64`、`bad-size`、`wave-*`）在面板上显示为可读中英文说明。
+  - *New voices CRUD plus a sample-audio route: create (cloned upload or designed description), rename, delete and audition; names are 1–40 characters and may not clash with presets, and every failure code renders as readable prose.*
+- **设置页「自定义音色库」卡片**：配置卡之后新增卡片——类型（克隆/设计）、名称、样本文件或描述的创建区；列表每行显示类型标记与样本大小（克隆）或描述摘要（设计），支持内联重命名、删除、克隆一键试听；每行可展开「调用示例」查看 `call.url` 与请求体 JSON 并一键复制。
+  - *A Custom voice library card after the configuration card: a create form, per-row kind badge with sample size or description, inline rename/delete/audition, and an expandable call example with copy.*
+- **调用链接与模型自动切换**：用 `POST /v1/audio/speech`（`voice` = 音色名称）即可调用自定义音色；代理识别到该名称时自动切换到 `mimo-v2.5-tts-voiceclone`（克隆）或 `mimo-v2.5-tts-voicedesign`（设计），对客户端透明；`GET /v1/audio/voices` 返回的音色带 `custom` 字段标记。
+  - *Call `POST /v1/audio/speech` with `voice` = the name; the proxy switches to `-voiceclone` / `-voicedesign` on its own, and `/v1/audio/voices` tags entries with `custom`.*
+- **TTS 测试支持自定义音色**：配置卡的音色下拉合并音色库条目（显示「名称 · 克隆/设计」），选中自定义音色时提示代理会自动切换模型、模型选择器仅作参考；测试仍发送面板当前 `voice` 值，无需改测试逻辑。
+  - *The voice picker merges library entries as "name · Clone/Design"; selecting one shows the auto-switch hint, and the test still sends the panel's `voice` value.*
+- **数据存储**：音色元数据存 `~/.dsh-mimo-proxy/voices.json`，样本存 `~/.dsh-mimo-proxy/voices/<id>.wav`，均不随 npm 包分发。
+  - *Metadata lives in `voices.json`, samples in `voices/<id>.wav`, neither shipped inside the npm package.*
+
+### 新增测试 / Tests
+
+- `test/voices.test.mjs`：覆盖克隆音色自动切到 voiceclone、名称带空白仍可匹配、设计音色切到 voicedesign 并携带描述、预置音色保持原模型、`/v1/audio/voices` 标记 `custom`、克隆音色缺样本时返回 `voice-sample-missing`（6 项全通过）。
+  - *voices.test.mjs covers model switching for cloned and designed voices, whitespace-tolerant matching, preset voices staying put, the `custom` tag, and the missing-sample refusal (6 tests, all green).*
+
 ## [1.3.0] - 2026-12-11
 
 自定义音色之后直接试听：TTS 测试保留合成语音，参考音频也能一键播放。

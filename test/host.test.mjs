@@ -247,3 +247,100 @@ test('voice-sample-audio answers 404 while no sample is stored', async () => {
   assert.equal(body.ok, false)
   assert.equal(body.message, 'no-sample')
 })
+
+test('voices CRUD for clone and design entries', async () => {
+  // 1. Create a clone voice from a normalized WAV.
+  const clonePayload = {
+    name: '测试克隆',
+    kind: 'clone',
+    audioBase64: makeWav44100Stereo().toString('base64'),
+    sampleName: 'a.wav',
+  }
+  const createClone = await fetch(`${base}/voices`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(clonePayload),
+  })
+  assert.equal(createClone.status, 200)
+  const cloneBody = await createClone.json()
+  assert.equal(cloneBody.ok, true)
+  assert.equal(cloneBody.voice.kind, 'clone')
+  assert.ok(cloneBody.voice.sampleBytes > 0)
+  const cloneId = cloneBody.voice.id
+
+  const listAfterCreate = await (await fetch(`${base}/voices`)).json()
+  assert.equal(listAfterCreate.ok, true)
+  const found = listAfterCreate.voices.find((v) => v.id === cloneId)
+  assert.ok(found, 'clone voice appears in list')
+
+  const audio = await fetch(`${base}/voices/audio?id=${encodeURIComponent(cloneId)}`)
+  assert.equal(audio.status, 200)
+  const audioBody = await audio.json()
+  assert.equal(audioBody.ok, true)
+  assert.match(audioBody.dataUrl, /^data:audio\/wav;base64,/)
+
+  // 2. Duplicate name is rejected.
+  const duplicate = await fetch(`${base}/voices`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(clonePayload),
+  })
+  assert.equal(duplicate.status, 400)
+  assert.equal((await duplicate.json()).message, 'voice-name-taken')
+
+  // 3. Invalid and reserved names are rejected.
+  const emptyName = await fetch(`${base}/voices`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name: '   ', kind: 'design', description: 'x' }),
+  })
+  assert.equal(emptyName.status, 400)
+  assert.equal((await emptyName.json()).message, 'voice-invalid-name')
+
+  const reserved = await fetch(`${base}/voices`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name: '冰糖', kind: 'design', description: 'x' }),
+  })
+  assert.equal(reserved.status, 400)
+  assert.equal((await reserved.json()).message, 'voice-name-reserved')
+
+  // 4. Design voice CRUD.
+  const designCreate = await fetch(`${base}/voices`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name: '测试设计', kind: 'design', description: '温柔女声' }),
+  })
+  assert.equal(designCreate.status, 200)
+  const designBody = await designCreate.json()
+  assert.equal(designBody.ok, true)
+  const designId = designBody.voice.id
+
+  const designUpdate = await fetch(`${base}/voices`, {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ id: designId, name: '测试设计2' }),
+  })
+  assert.equal(designUpdate.status, 200)
+  const updated = await designUpdate.json()
+  assert.equal(updated.ok, true)
+  assert.equal(updated.voice.name, '测试设计2')
+
+  const designDelete = await fetch(`${base}/voices`, {
+    method: 'DELETE',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ id: designId }),
+  })
+  assert.equal(designDelete.status, 200)
+  assert.equal((await designDelete.json()).ok, true)
+
+  const listAfterDelete = await (await fetch(`${base}/voices`)).json()
+  assert.equal(listAfterDelete.voices.some((v) => v.id === designId), false)
+
+  // 5. Config exposes custom voices.
+  const config = await (await fetch(`${base}/config`)).json()
+  assert.ok(Array.isArray(config.customVoices))
+  const configClone = config.customVoices.find((v) => v.id === cloneId)
+  assert.ok(configClone)
+  assert.equal(configClone.name, '测试克隆')
+})

@@ -342,6 +342,42 @@ function normalizeVoice(voice, model) {
   return v // validated upstream (voicedesign may pass a description here)
 }
 
+/** Normalize a panel library voice name: trim, collapse spaces, lowercase. */
+function normalizeVoiceNameKey(v) {
+  return String(v).trim().replace(/\s+/g, ' ').toLowerCase()
+}
+
+/**
+ * Find a panel library voice by `name` (or `id`), ignoring case and spacing.
+ * A blank, non-string, or `data:` voice never matches — those keep following
+ * the built-in preset / voiceclone data URL paths.
+ */
+function findLibraryVoice(list, voice) {
+  if (typeof voice !== 'string') return null
+  const v = voice.trim()
+  if (!v || v.startsWith('data:')) return null
+  const key = normalizeVoiceNameKey(v)
+  const arr = Array.isArray(list) ? list : []
+  for (const item of arr) {
+    if (!item) continue
+    const nameKey = typeof item.name === 'string' ? normalizeVoiceNameKey(item.name) : null
+    const idKey = typeof item.id === 'string' ? normalizeVoiceNameKey(item.id) : null
+    if ((nameKey && nameKey === key) || (idKey && idKey === key)) return item
+  }
+  return null
+}
+
+/** Read the injected panel voice library (`options.voices`) defensively. */
+function readLibraryVoices(readVoices) {
+  if (typeof readVoices !== 'function') return []
+  try {
+    const list = readVoices()
+    return Array.isArray(list) ? list : []
+  } catch {
+    return []
+  }
+}
+
 /** Translate OpenAI speed into a natural-language pace hint MiMo understands. */
 function speedToInstruction(speed) {
   const n = Number(speed)
@@ -380,6 +416,9 @@ function mapTtsFormat(fmt) {
 /* Endpoint handlers                                                    */
 /* ------------------------------------------------------------------ */
 
+/** Appended to every TTS model note in GET /v1/audio/voices. */
+const LIBRARY_VOICE_NOTE = 'voice 也可以传面板音色库里保存的自定义音色名称（克隆或设计），代理会自动切换到对应 MiMo 模型。'
+
 function handleModels(res, t0) {
   sendJson(res, 200, {
     object: 'list',
@@ -392,11 +431,18 @@ function handleModels(res, t0) {
   })
 }
 
-function handleVoices(res) {
+function handleVoices(res, readVoices) {
+  const custom = readLibraryVoices(readVoices).map((v) => ({
+    id: v.name,
+    name: v.name,
+    kind: v.kind,
+    sampleBytes: v.kind === 'clone' ? (v.sampleBytes || 0) : 0,
+  }))
   sendJson(res, 200, {
     object: 'list',
     presets: PRESET_VOICES,
     aliases: OPENAI_VOICE_ALIAS,
+    custom,
     models: {
       'mimo-v2.5-asr': {
         endpoint: '/v1/audio/transcriptions',
@@ -406,16 +452,17 @@ function handleVoices(res) {
         endpoint: '/v1/audio/speech',
         params: ['model', 'input', 'voice', 'response_format', 'speed', 'instructions', 'optimize_text_preview'],
         voices: PRESET_VOICES.map((v) => v.id),
+        note: LIBRARY_VOICE_NOTE,
       },
       'mimo-v2.5-tts-voiceclone': {
         endpoint: '/v1/audio/speech',
         params: ['model', 'input', 'voice', 'response_format', 'speed', 'instructions'],
-        note: 'voice 传参考音频的 data URL（data:audio/wav;base64,... 或 data:audio/mpeg;base64,...），<=10MB',
+        note: `voice 传参考音频的 data URL（data:audio/wav;base64,... 或 data:audio/mpeg;base64,...），<=10MB。${LIBRARY_VOICE_NOTE}`,
       },
       'mimo-v2.5-tts-voicedesign': {
         endpoint: '/v1/audio/speech',
         params: ['model', 'input', 'voice', 'response_format', 'speed', 'optimize_text_preview'],
-        note: 'voice 传音色设计描述文本（1-4 句自然语言）；也可用 instructions 传',
+        note: `voice 传音色设计描述文本（1-4 句自然语言）；也可用 instructions 传。${LIBRARY_VOICE_NOTE}`,
       },
     },
   })
@@ -586,14 +633,26 @@ function buildTtsMessages(model, { input, voice, instructions, speed, optimizeTe
   return messages
 }
 
-async function handleSpeech(cfg, req, res) {
+async function handleSpeech(cfg, req, res, readVoices) {
   const raw = await readBody(req, cfg.maxBodyBytes)
   let body
   try { body = JSON.parse(raw.toString('utf8') || '{}') } catch {
     throw new ApiError('请求体不是合法 JSON', 400)
   }
 
-  const model = normalizeModel(body.model, 'mimo-v2.5-tts')
+  let model = normalizeModel(body.model, 'mimo-v2.5-tts')
+
+  // A panel library voice switches the model to its own MiMo counterpart.
+  const library = findLibraryVoice(readLibraryVoices(readVoices), body.voice)
+  if (library && library.kind === 'clone') {
+    model = 'mimo-v2.5-tts-voiceclone'
+    if (!library.sampleDataUrl) {
+      throw new ApiError('自定义音色缺少参考音频样本，请在面板音色库重新上传', 400, 'invalid_request_error', 'voice', 'voice-sample-missing')
+    }
+  } else if (library && library.kind === 'design') {
+    model = 'mimo-v2.5-tts-voicedesign'
+  }
+
   const fmt = mapTtsFormat(body.response_format)
   const input = body.input !== undefined ? String(body.input) : ''
   if (!input && body.optimize_text_preview !== true) {
@@ -604,13 +663,18 @@ async function handleSpeech(cfg, req, res) {
   // Extension: pass MiMo's own audio fields straight through.
   const extraAudio = typeof body.audio === 'object' && body.audio ? { ...body.audio } : {}
 
+  // A library design voice's description wins over the caller's own text.
+  const voiceDescription = library && library.kind === 'design'
+    ? (library.description || body.voice_description || extraAudio.voice_description)
+    : (body.voice_description || extraAudio.voice_description)
+
   const messages = buildTtsMessages(model, {
     input,
     voice: body.voice,
     instructions: body.instructions || body.prompt || body.style,
     speed: body.speed,
     optimizeTextPreview,
-    voiceDescription: body.voice_description || extraAudio.voice_description,
+    voiceDescription,
   })
 
   const audio = { ...extraAudio, format: fmt.mimo }
@@ -620,14 +684,18 @@ async function handleSpeech(cfg, req, res) {
   if (model === 'mimo-v2.5-tts') {
     audio.voice = normalizeVoice(body.voice, model) || 'mimo_default'
   } else if (model === 'mimo-v2.5-tts-voiceclone') {
-    const v = body.voice
-    if (!v || !String(v).startsWith('data:')) {
-      throw new ApiError(
-        'mimo-v2.5-tts-voiceclone 需要 voice 传参考音频的 data URL，例如 data:audio/wav;base64,<...>（wav/mp3，≤10MB）',
-        400, 'invalid_request_error', 'voice', 'missing_voice_sample',
-      )
+    if (library && library.kind === 'clone') {
+      audio.voice = library.sampleDataUrl // stored panel sample, validated above
+    } else {
+      const v = body.voice
+      if (!v || !String(v).startsWith('data:')) {
+        throw new ApiError(
+          'mimo-v2.5-tts-voiceclone 需要 voice 传参考音频的 data URL，例如 data:audio/wav;base64,<...>（wav/mp3，≤10MB）',
+          400, 'invalid_request_error', 'voice', 'missing_voice_sample',
+        )
+      }
+      audio.voice = v
     }
-    audio.voice = v
   } else if (model === 'mimo-v2.5-tts-voicedesign') {
     delete audio.voice // the design model rejects the preset voice field
   }
@@ -700,12 +768,16 @@ async function handleSpeech(cfg, req, res) {
  * @param options - `config` is a live reference (`{ current: {...} }`) or a
  *   getter returning `{ baseUrl, apiKey, timeoutMs, maxBodyBytes, verbose }`;
  *   saving panel settings can swap it in place without a restart. `log`
- *   receives optional request/upstream lines and may be omitted.
+ *   receives optional request/upstream lines and may be omitted. `voices` is
+ *   an optional getter returning the panel voice library (`{ name, kind,
+ *   description?, sampleDataUrl?, sampleBytes? }[]`); a `voice` matching a
+ *   library name switches to the clone/design MiMo model automatically.
  * @returns `{ server, listen, close, startedAt }` for the Host half to own.
  */
 export function createProxyServer(options = {}) {
   const readConfig = typeof options.config === 'function' ? options.config : () => options.config?.current ?? {}
   const log = typeof options.log === 'function' ? options.log : () => {}
+  const readVoices = typeof options.voices === 'function' ? options.voices : () => []
   const t0 = Date.now()
 
   /** The effective config for one request, with defaults mirroring server.mjs. */
@@ -762,7 +834,7 @@ export function createProxyServer(options = {}) {
         handleModels(res, t0)
         info = 'models'
       } else if (req.method === 'GET' && pathname === '/v1/audio/voices') {
-        handleVoices(res)
+        handleVoices(res, readVoices)
         info = 'voices'
       } else {
         const handler = routes[key]
@@ -772,7 +844,7 @@ export function createProxyServer(options = {}) {
         if (!config.apiKey) {
           throw new ApiError('服务端未配置 MIMO_API_KEY（在 设置 → MiMo 代理 里填写）', 500, 'configuration_error')
         }
-        const result = await handler(config, req, res)
+        const result = await handler(config, req, res, readVoices)
         info = result ? JSON.stringify(result) : ''
       }
     } catch (e) {

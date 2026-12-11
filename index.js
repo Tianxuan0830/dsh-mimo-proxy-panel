@@ -24,6 +24,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, unlinkSync, writeFil
 import { connect } from 'node:net'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+import { randomUUID } from 'node:crypto'
 import { createProxyServer } from './proxy.mjs'
 import { normalizeWave } from './audio.mjs'
 
@@ -47,6 +48,32 @@ const ENV_FILE = join(DATA_DIR, '.env')
 const PANEL_FILE = join(DATA_DIR, 'panel.json')
 /** voiceclone reference sample stored next to panel.json, written only by the Host. */
 const SAMPLE_FILE = join(DATA_DIR, 'voice-sample.wav')
+/** Custom voice library manifest and per-voice sample directory. */
+const VOICES_FILE = join(DATA_DIR, 'voices.json')
+const VOICES_DIR = join(DATA_DIR, 'voices')
+/** Names reserved by MiMo presets and OpenAI aliases — cannot be used for custom voices. */
+const RESERVED_VOICE_NAMES = new Set([
+  'mimo_default',
+  '冰糖',
+  '茉莉',
+  '苏打',
+  '白桦',
+  'mia',
+  'chloe',
+  'milo',
+  'dean',
+  'alloy',
+  'echo',
+  'fable',
+  'onyx',
+  'nova',
+  'shimmer',
+  'ballad',
+  'ash',
+  'coral',
+  'sage',
+  'verse',
+])
 const HEALTH_TIMEOUT_MS = 4000
 const TTS_TIMEOUT_MS = 90000
 const ASR_TIMEOUT_MS = 180000
@@ -476,23 +503,163 @@ function readSampleDataUrl() {
   }
 }
 
+/* ------------------------------------------------------------------ */
+/* Custom voice library                                                 */
+/* ------------------------------------------------------------------ */
+
+/** Normalize a proposed voice name; return null when it violates the rules. */
+function cleanVoiceName(name) {
+  if (typeof name !== 'string') return null
+  const trimmed = name.trim().replace(/\s+/g, ' ')
+  if (trimmed === '' || trimmed.length > 40) return null
+  if (/[\x00-\x1f\x7f]/.test(trimmed)) return null
+  return trimmed
+}
+
+/** Case and spacing-insensitive key for name matching. */
+function voiceNameKey(name) {
+  return String(name).trim().replace(/\s+/g, ' ').toLowerCase()
+}
+
+/** Find one library voice by its display name, ignoring case and spacing. */
+function findLibraryVoice(library, voiceName) {
+  if (library === undefined || library.voices === undefined) return undefined
+  const key = voiceNameKey(voiceName)
+  return library.voices.find((voice) => voiceNameKey(voice.name) === key)
+}
+
 /**
- * Assemble the `/v1/audio/speech` body the way the model's own manual says:
- * preset voices for `mimo-v2.5-tts`, the reference sample for `voiceclone`,
- * and the voice description plus the optional text-polish flag for
- * `voicedesign` (which rejects a preset voice outright).
- * @param panel - the saved panel defaults.
+ * Read the persisted voice library; a missing or damaged file returns an
+ * empty library. Invalid entries are filtered out so a single bad record
+ * cannot break the whole list.
+ * @returns `{ version: 1, voices: [...] }`.
+ */
+function readVoiceLibrary() {
+  try {
+    const parsed = JSON.parse(readFileSync(VOICES_FILE, 'utf8'))
+    const voices = Array.isArray(parsed) ? parsed : (Array.isArray(parsed?.voices) ? parsed.voices : [])
+    const valid = []
+    for (const voice of voices) {
+      if (!voice || typeof voice !== 'object') continue
+      const id = typeof voice.id === 'string' ? voice.id.trim() : ''
+      const name = cleanVoiceName(voice.name)
+      const kind = voice.kind === 'clone' || voice.kind === 'design' ? voice.kind : ''
+      if (id === '' || name === null || kind === '') continue
+      valid.push({
+        id,
+        name,
+        kind,
+        description: typeof voice.description === 'string' ? voice.description : '',
+        sampleName: typeof voice.sampleName === 'string' ? voice.sampleName : '',
+        sampleBytes: typeof voice.sampleBytes === 'number' ? voice.sampleBytes : 0,
+        createdAt: typeof voice.createdAt === 'string' ? voice.createdAt : new Date().toISOString(),
+      })
+    }
+    return { version: 1, voices: valid }
+  } catch {
+    return { version: 1, voices: [] }
+  }
+}
+
+/** Persist the whole library back to disk. */
+function writeVoiceLibrary(voices) {
+  mkdirSync(DATA_DIR, { recursive: true })
+  writeFileSync(VOICES_FILE, `${JSON.stringify({ version: 1, voices }, null, 2)}\n`, 'utf8')
+}
+
+/**
+ * Read one custom clone sample as a WAV data URL.
+ * @returns `data:audio/wav;base64,…` or null.
+ */
+function readVoiceSampleDataUrl(id) {
+  try {
+    const bytes = readFileSync(join(VOICES_DIR, `${id}.wav`))
+    if (bytes.length === 0 || bytes.length > MAX_SAMPLE_BYTES) return null
+    return `data:audio/wav;base64,${bytes.toString('base64')}`
+  } catch {
+    return null
+  }
+}
+
+/** Write a normalized WAV as the sample for one custom clone voice. */
+function writeVoiceSample(id, wave) {
+  mkdirSync(VOICES_DIR, { recursive: true })
+  writeFileSync(join(VOICES_DIR, `${id}.wav`), wave.audio)
+}
+
+/** Best-effort removal of a custom clone sample file. */
+function deleteVoiceSample(id) {
+  try {
+    const file = join(VOICES_DIR, `${id}.wav`)
+    if (existsSync(file)) unlinkSync(file)
+  } catch {
+    // Ignore: the entry is already gone from the library.
+  }
+}
+
+/**
+ * Build the proxy-facing voice list used by `createProxyServer`.
+ * @returns `{ name, kind, description, sampleDataUrl, sampleBytes }[]`.
+ */
+function readVoiceLibraryForProxy() {
+  const library = readVoiceLibrary()
+  return library.voices.map((voice) => ({
+    name: voice.name,
+    kind: voice.kind,
+    description: voice.description,
+    sampleDataUrl: voice.kind === 'clone' ? (readVoiceSampleDataUrl(voice.id) ?? '') : '',
+    sampleBytes: voice.sampleBytes,
+  }))
+}
+
+/**
+ * Assemble the `/v1/audio/speech` body. Custom voices match first by name and
+ * switch to the clone/design model automatically; otherwise the saved
+ * `ttsModel` decides between preset voice, uploaded sample, or description.
+ * @param panel - the saved panel defaults, possibly overlaid with a draft.
+ * @param library - the custom voice library.
  * @returns the request body, or null when a required model input is missing.
  */
-function buildTtsBody(panel) {
-  const model = TTS_MODELS.includes(panel.ttsModel) ? panel.ttsModel : 'mimo-v2.5-tts'
-  const body = {
-    model,
-    input: String(panel.testText ?? ''),
-    response_format: panel.format === 'wav' ? 'wav' : 'mp3',
-    speed: Number(panel.speed) || 1,
-  }
+function buildTtsBody(panel, library = { voices: [] }) {
+  const input = String(panel.testText ?? '')
+  const responseFormat = panel.format === 'wav' ? 'wav' : 'mp3'
+  const speed = Number(panel.speed) || 1
   const instructions = typeof panel.instructions === 'string' ? panel.instructions.trim() : ''
+  const voiceName = String(panel.voice ?? '').trim()
+  const custom = voiceName !== '' ? findLibraryVoice(library, voiceName) : undefined
+
+  if (custom !== undefined) {
+    if (custom.kind === 'clone') {
+      const sampleDataUrl = readVoiceSampleDataUrl(custom.id)
+      if (sampleDataUrl === null) return null
+      const body = {
+        model: 'mimo-v2.5-tts-voiceclone',
+        input,
+        response_format: responseFormat,
+        speed,
+        voice: sampleDataUrl,
+      }
+      if (instructions !== '') body.instructions = instructions
+      return body
+    }
+    if (custom.kind === 'design') {
+      const description = typeof custom.description === 'string' ? custom.description.trim() : ''
+      if (description === '') return null
+      const body = {
+        model: 'mimo-v2.5-tts-voicedesign',
+        input,
+        response_format: responseFormat,
+        speed,
+        voice: description,
+      }
+      if (instructions !== '') body.instructions = instructions
+      if (panel.optimizeTextPreview === true) body.optimize_text_preview = true
+      return body
+    }
+  }
+
+  const model = TTS_MODELS.includes(panel.ttsModel) ? panel.ttsModel : 'mimo-v2.5-tts'
+  const body = { model, input, response_format: responseFormat, speed }
   if (instructions !== '') body.instructions = instructions
   if (model === 'mimo-v2.5-tts-voicedesign') {
     const description = String(panel.voiceDesignPrompt ?? '').trim()
@@ -504,7 +671,7 @@ function buildTtsBody(panel) {
     if (sample === null) return null
     body.voice = sample
   } else {
-    body.voice = String(panel.voice ?? '') || 'mimo_default'
+    body.voice = voiceName || 'mimo_default'
   }
   return body
 }
@@ -519,20 +686,24 @@ function buildTtsBody(panel) {
  * @returns `{ ok, status, elapsedMs, bytes }` plus `audioBase64`/`contentType`,
  *   `audioOmitted: true` when the audio is too large, or `detail` on failure.
  */
-async function runTtsSmokeTest(base, panel) {
+async function runTtsSmokeTest(base, panel, library = { voices: [] }) {
   const started = Date.now()
-  const body = buildTtsBody(panel)
+  const body = buildTtsBody(panel, library)
   if (body === null) {
     // A missing model-specific input is a configuration problem, not a
     // transport failure; say so before touching the network.
+    const custom = findLibraryVoice(library, panel.voice)
+    const error = custom !== undefined
+      ? (custom.kind === 'design' ? 'description-missing' : 'voice-sample-missing')
+      : (panel.ttsModel === 'mimo-v2.5-tts-voiceclone'
+        ? 'reference-sample-missing'
+        : 'voice-design-description-missing')
     return {
       ok: false,
       status: 0,
       elapsedMs: 0,
       bytes: 0,
-      error: panel.ttsModel === 'mimo-v2.5-tts-voiceclone'
-        ? 'reference-sample-missing'
-        : 'voice-design-description-missing',
+      error,
     }
   }
   try {
@@ -777,7 +948,7 @@ export function apply(ctx) {
     } else if (await probePort(target.host, target.port)) {
       return { ok: false, message: 'port-in-use' }
     }
-    const proxy = createProxyServer({ config: configRef, log: proxyLog })
+    const proxy = createProxyServer({ config: configRef, log: proxyLog, voices: () => readVoiceLibraryForProxy() })
     const result = await proxy.listen(target.host, target.port)
     if (!result.ok) return result
     state.proxy = proxy
@@ -883,6 +1054,7 @@ export function apply(ctx) {
     envExists: existsSync(ENV_FILE),
     panel: readPanelFile(),
     voices: await readVoices(target.base),
+    customVoices: readVoiceLibrary().voices.map((voice) => ({ id: voice.id, name: voice.name, kind: voice.kind })),
     defaults: { env: { ...ENV_DEFAULTS }, panel: { ...PANEL_DEFAULTS } },
   })
 
@@ -1025,7 +1197,203 @@ export function apply(ctx) {
         // what the user actually sees. Only whitelisted keys are honoured
         // and the merge stays in memory: panel.json is never written here.
         const panel = { ...readPanelFile(), ...panelDraftOf(body.panel) }
-        sendJson(res, 200, await runTtsSmokeTest(target.base, panel))
+        const library = readVoiceLibrary()
+        sendJson(res, 200, await runTtsSmokeTest(target.base, panel, library))
+        return
+      }
+      if (req.method === 'GET' && action === 'voices/audio') {
+        const query = new URL(String(req.url ?? '/'), 'http://localhost').searchParams
+        const id = query.get('id') ?? ''
+        const library = readVoiceLibrary()
+        const voice = library.voices.find((v) => v.id === id)
+        if (voice === undefined) {
+          sendJson(res, 404, { ok: false, message: 'voice-not-found' })
+          return
+        }
+        if (voice.kind !== 'clone') {
+          sendJson(res, 400, { ok: false, message: 'voice-not-clone' })
+          return
+        }
+        const dataUrl = readVoiceSampleDataUrl(id)
+        if (dataUrl === null) {
+          sendJson(res, 404, { ok: false, message: 'voice-not-found' })
+          return
+        }
+        sendJson(res, 200, { ok: true, dataUrl })
+        return
+      }
+      if (req.method === 'GET' && action === 'voices') {
+        const library = readVoiceLibrary()
+        const target = runtimeTarget()
+        const voices = library.voices.map((voice) => ({
+          id: voice.id,
+          name: voice.name,
+          kind: voice.kind,
+          description: voice.description || '',
+          sampleName: voice.sampleName || '',
+          sampleBytes: voice.sampleBytes || 0,
+          createdAt: voice.createdAt,
+          call: {
+            url: `${target.base}/v1/audio/speech`,
+            body: {
+              model: 'mimo-v2.5-tts',
+              input: '你好，这是自定义音色的试听。',
+              voice: voice.name,
+              response_format: 'mp3',
+            },
+          },
+        }))
+        sendJson(res, 200, { ok: true, voices })
+        return
+      }
+      if (req.method === 'POST' && action === 'voices') {
+        const body = await readJsonBody(req, MAX_SAMPLE_BYTES * 2)
+        if (body === null || typeof body !== 'object') {
+          sendJson(res, 400, { ok: false, message: 'bad-body' })
+          return
+        }
+        const kind = body.kind
+        if (kind !== 'clone' && kind !== 'design') {
+          sendJson(res, 400, { ok: false, message: 'bad-kind' })
+          return
+        }
+        const name = cleanVoiceName(String(body.name ?? ''))
+        if (name === null) {
+          sendJson(res, 400, { ok: false, message: 'voice-invalid-name' })
+          return
+        }
+        const key = voiceNameKey(name)
+        if (RESERVED_VOICE_NAMES.has(key)) {
+          sendJson(res, 400, { ok: false, message: 'voice-name-reserved' })
+          return
+        }
+        const library = readVoiceLibrary()
+        if (library.voices.some((v) => voiceNameKey(v.name) === key)) {
+          sendJson(res, 400, { ok: false, message: 'voice-name-taken' })
+          return
+        }
+        let voice
+        if (kind === 'clone') {
+          const encoded = typeof body.audioBase64 === 'string' ? body.audioBase64 : ''
+          if (encoded === '') {
+            sendJson(res, 400, { ok: false, message: 'bad-base64' })
+            return
+          }
+          const bytes = Buffer.from(encoded, 'base64')
+          if (bytes.toString('base64') !== encoded) {
+            sendJson(res, 400, { ok: false, message: 'bad-base64' })
+            return
+          }
+          if (bytes.length === 0 || bytes.length > MAX_SAMPLE_BYTES) {
+            sendJson(res, 400, { ok: false, message: 'bad-size' })
+            return
+          }
+          const wave = normalizeWave(bytes)
+          if (!wave.ok) {
+            sendJson(res, 400, { ok: false, message: wave.message })
+            return
+          }
+          const rawName = typeof body.sampleName === 'string' && body.sampleName.trim() !== ''
+            ? body.sampleName.trim()
+            : 'sample.wav'
+          const sampleName = rawName.replace(/[^\w.\-一-鿿 ]+/g, '').slice(0, 120) || 'sample.wav'
+          voice = {
+            id: randomUUID(),
+            name,
+            kind: 'clone',
+            description: typeof body.description === 'string' ? body.description : '',
+            sampleName,
+            sampleBytes: wave.audio.length,
+            createdAt: new Date().toISOString(),
+          }
+          writeVoiceSample(voice.id, wave)
+        } else {
+          const description = typeof body.description === 'string' ? body.description.trim() : ''
+          if (description === '' || description.length > 2000) {
+            sendJson(res, 400, { ok: false, message: 'description-missing' })
+            return
+          }
+          voice = {
+            id: randomUUID(),
+            name,
+            kind: 'design',
+            description,
+            sampleName: '',
+            sampleBytes: 0,
+            createdAt: new Date().toISOString(),
+          }
+        }
+        writeVoiceLibrary([...library.voices, voice])
+        sendJson(res, 200, { ok: true, voice })
+        return
+      }
+      if (req.method === 'PUT' && action === 'voices') {
+        const body = await readJsonBody(req)
+        if (body === null || typeof body !== 'object') {
+          sendJson(res, 400, { ok: false, message: 'bad-body' })
+          return
+        }
+        const library = readVoiceLibrary()
+        const id = typeof body.id === 'string' ? body.id.trim() : ''
+        const index = library.voices.findIndex((v) => v.id === id)
+        if (index === -1) {
+          sendJson(res, 404, { ok: false, message: 'voice-not-found' })
+          return
+        }
+        const existing = library.voices[index]
+        let newName = existing.name
+        if ('name' in body) {
+          const cleaned = cleanVoiceName(String(body.name ?? ''))
+          if (cleaned === null) {
+            sendJson(res, 400, { ok: false, message: 'voice-invalid-name' })
+            return
+          }
+          const nameKey = voiceNameKey(cleaned)
+          if (RESERVED_VOICE_NAMES.has(nameKey)) {
+            sendJson(res, 400, { ok: false, message: 'voice-name-reserved' })
+            return
+          }
+          if (library.voices.some((v, i) => i !== index && voiceNameKey(v.name) === nameKey)) {
+            sendJson(res, 400, { ok: false, message: 'voice-name-taken' })
+            return
+          }
+          newName = cleaned
+        }
+        let newDescription = existing.description
+        if ('description' in body) {
+          newDescription = body.description === null ? '' : String(body.description).trim()
+          if (newDescription.length > 2000) {
+            sendJson(res, 400, { ok: false, message: 'description-missing' })
+            return
+          }
+        }
+        if (existing.kind === 'design' && newDescription === '') {
+          sendJson(res, 400, { ok: false, message: 'description-missing' })
+          return
+        }
+        const voice = { ...existing, name: newName, description: newDescription }
+        library.voices[index] = voice
+        writeVoiceLibrary(library.voices)
+        sendJson(res, 200, { ok: true, voice })
+        return
+      }
+      if (req.method === 'DELETE' && action === 'voices') {
+        const body = await readJsonBody(req)
+        if (body === null || typeof body !== 'object') {
+          sendJson(res, 400, { ok: false, message: 'bad-body' })
+          return
+        }
+        const library = readVoiceLibrary()
+        const id = typeof body.id === 'string' ? body.id.trim() : ''
+        const index = library.voices.findIndex((v) => v.id === id)
+        if (index === -1) {
+          sendJson(res, 404, { ok: false, message: 'voice-not-found' })
+          return
+        }
+        library.voices.splice(index, 1)
+        writeVoiceLibrary(library.voices)
+        deleteVoiceSample(id)
+        sendJson(res, 200, { ok: true })
         return
       }
       if (req.method === 'GET' && action === 'voice-sample') {
@@ -1144,6 +1512,14 @@ export function apply(ctx) {
       }
       if (action === 'state' || action === 'speech-input' || action === 'voice-sample' || action === 'voice-sample-audio') {
         sendMethodNotAllowed(res, action === 'voice-sample' ? 'GET, POST, DELETE' : 'GET')
+        return
+      }
+      if (action === 'voices') {
+        sendMethodNotAllowed(res, 'GET, POST, PUT, DELETE')
+        return
+      }
+      if (action === 'voices/audio') {
+        sendMethodNotAllowed(res, 'GET')
         return
       }
       if (action === 'config') {

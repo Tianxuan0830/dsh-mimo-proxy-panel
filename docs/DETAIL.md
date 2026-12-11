@@ -38,6 +38,20 @@ no separate checkout, process, or runtime.
   data URL to the same player style; a missing sample answers 404
   `no-sample`, rendered as readable prose. Uploading or deleting the sample
   clears the held source.
+- **Voice library** — creates named custom voices after the configuration
+  card: a *clone* voice uploads a reference sample (normalized like every
+  other audio intake) while a *design* voice carries a 1–4 sentence
+  description; names are 1–40 characters and may not clash with a preset.
+  Each row renames inline, deletes, plays a clone's stored sample on
+  demand, and expands into a copyable call example — the `call.url`
+  together with the JSON body the Host hands back. Calls go through
+  `POST /v1/audio/speech` with `voice` = the name; the proxy recognizes a
+  library name and switches to `mimo-v2.5-tts-voiceclone` or
+  `-voicedesign` by itself, so the caller never picks a model (the config
+  card's voice picker merges the library entries and shows that hint).
+  Metadata is stored in `voices.json` and samples in `voices/<id>.wav`
+  under the plugin data directory, and `/v1/audio/voices` tags each
+  library entry with `custom`.
 - **Refresh** — re-reads the live state.
 - **Configuration** — an editable form backed by two files in the plugin's
   data directory:
@@ -48,7 +62,8 @@ no separate checkout, process, or runtime.
   - *TTS model input* writes `panel.json`: model (`mimo-v2.5-tts`,
     `-voiceclone`, `-voicedesign`), and then a per-model input block —
     the preset voice picker (built-in manual table merged with the live
-    `/v1/audio/voices` list, language and gender shown per voice), the
+    `/v1/audio/voices` list and the custom voice library, language and
+    gender shown per voice, library entries tagged Clone/Design), the
     voiceclone reference-sample uploader, or the voicedesign description
     with its smart text-preview toggle — followed by shared style
     instructions, synthesis text, speed and audio format. Each model

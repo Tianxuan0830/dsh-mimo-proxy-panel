@@ -195,6 +195,46 @@ window.__ModuleLoader__.load({
       busySamplePlay: 'Loading sample…',
       samplePlayFailed: 'Could not play the reference audio: {error}',
       'codeNo-sample': 'no reference audio is stored yet',
+      libraryTitle: 'Custom voice library',
+      libraryIntro: 'Create named voices by cloning a sample or describing them in text, then call them by name from any OpenAI-compatible client.',
+      libraryEmpty: 'No custom voices yet — create the first one above.',
+      libraryKind: 'Kind',
+      kindClone: 'Clone',
+      kindDesign: 'Design',
+      libraryName: 'Name',
+      libraryNameHint: '1–40 characters, never a preset voice name',
+      libraryDescription: 'Voice description',
+      libraryDescriptionHint: 'Describe the voice in 1–4 natural sentences',
+      libraryCreate: 'Create voice',
+      busyLibraryCreate: 'Creating…',
+      libraryCreated: 'Voice created.',
+      libraryCreateFailed: 'Creating the voice failed: {code}',
+      libraryRename: 'Rename',
+      libraryRenamed: 'Voice renamed.',
+      libraryRenameFailed: 'Renaming the voice failed: {code}',
+      libraryDelete: 'Delete',
+      libraryDeleted: 'Voice deleted.',
+      libraryDeleteFailed: 'Deleting the voice failed: {code}',
+      libraryPlay: 'Play',
+      libraryPlayFailed: 'Could not play this voice: {error}',
+      libraryCallTitle: 'Call example',
+      libraryCallHint: 'Call POST /v1/audio/speech with this voice name:',
+      libraryCopy: 'Copy',
+      libraryCopied: 'Call example copied to the clipboard.',
+      libraryCopyFailed: 'Copying failed: {error}',
+      libraryCustomHint: 'Calling with this voice name makes the proxy switch to the matching MiMo model on its own ({kind} → voiceclone / voicedesign); the model selector is only a reference now.',
+      librarySampleMeta: 'Sample: {bytes} bytes',
+      libraryMissingFile: 'Choose a reference audio file first.',
+      libraryInvalidName: 'The name must be 1–40 characters.',
+      libraryTooLarge: 'The audio must be 10 MB or smaller.',
+      'codeVoice-name-taken': 'that voice name is already taken',
+      'codeVoice-name-reserved': 'that name belongs to a preset voice',
+      'codeVoice-invalid-name': 'the voice name must be 1–40 characters',
+      'codeVoice-sample-missing': 'the cloned voice has no sample audio',
+      'codeVoice-not-found': 'no custom voice with that id',
+      'codeVoice-not-clone': 'only cloned voices have sample audio',
+      'codeVoice-description-missing': 'the design voice needs a description',
+      'codeBad-kind': 'the voice kind must be clone or design',
     };
 
     /** Simplified Chinese copy, key-checked against English. */
@@ -344,6 +384,46 @@ window.__ModuleLoader__.load({
       busySamplePlay: '取样中…',
       samplePlayFailed: '试听参考音频失败：{error}',
       'codeNo-sample': '尚未保存参考音频',
+      libraryTitle: '自定义音色库',
+      libraryIntro: '用音频克隆或文字描述创建命名音色，之后在任何 OpenAI 兼容客户端里按名称调用。',
+      libraryEmpty: '还没有自定义音色——在上方创建第一个。',
+      libraryKind: '类型',
+      kindClone: '克隆',
+      kindDesign: '设计',
+      libraryName: '名称',
+      libraryNameHint: '1–40 个字符，不能与预置音色重名',
+      libraryDescription: '音色描述',
+      libraryDescriptionHint: '用 1–4 句自然语言描述这个音色',
+      libraryCreate: '创建音色',
+      busyLibraryCreate: '创建中…',
+      libraryCreated: '音色已创建。',
+      libraryCreateFailed: '创建音色失败：{code}',
+      libraryRename: '重命名',
+      libraryRenamed: '音色已重命名。',
+      libraryRenameFailed: '重命名失败：{code}',
+      libraryDelete: '删除',
+      libraryDeleted: '音色已删除。',
+      libraryDeleteFailed: '删除失败：{code}',
+      libraryPlay: '试听',
+      libraryPlayFailed: '试听该音色失败：{error}',
+      libraryCallTitle: '调用示例',
+      libraryCallHint: '用该音色名称调用 POST /v1/audio/speech：',
+      libraryCopy: '复制',
+      libraryCopied: '调用示例已复制到剪贴板。',
+      libraryCopyFailed: '复制失败：{error}',
+      libraryCustomHint: '用该音色名称调用时，代理会自动切换到对应的 MiMo 模型（{kind} → voiceclone / voicedesign），此时模型选择器仅作参考。',
+      librarySampleMeta: '样本：{bytes} 字节',
+      libraryMissingFile: '请先选择参考音频文件。',
+      libraryInvalidName: '名称必须为 1–40 个字符。',
+      libraryTooLarge: '音频不能超过 10 MB。',
+      'codeVoice-name-taken': '这个音色名称已被占用',
+      'codeVoice-name-reserved': '这个名称属于预置音色',
+      'codeVoice-invalid-name': '音色名称必须为 1–40 个字符',
+      'codeVoice-sample-missing': '该克隆音色没有样本音频',
+      'codeVoice-not-found': '没有这个 id 的自定义音色',
+      'codeVoice-not-clone': '只有克隆音色才有样本音频',
+      'codeVoice-description-missing': '设计音色需要填写描述',
+      'codeBad-kind': '音色类型只能是克隆或设计',
     };
 
     /** Fill `{name}` placeholders without pulling in a template library. */
@@ -541,6 +621,10 @@ window.__ModuleLoader__.load({
 .mpp-saveRow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .mpp-audio { box-sizing: border-box; width: 100%; max-width: 100%; min-width: 0; height: 36px; color: var(--dsw-alias-label-primary); accent-color: var(--dsw-alias-state-business-primary); background: transparent; }
 .mpp-detail { white-space: pre-wrap; word-break: break-all; }
+.mpp-row { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; border-top: 0.5px solid var(--dsw-alias-border-l3); }
+.mpp-rowHead { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.mpp-rowMeta { flex: 1 1 160px; min-width: 0; font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-tertiary); word-break: break-word; }
+.mpp-code { box-sizing: border-box; width: 100%; margin: 0; padding: 6px 8px; border: 0.5px solid var(--dsw-alias-border-l3); border-radius: var(--dsw-radius-sm); background: var(--dsw-alias-input-fill, var(--dsw-alias-settings-card-fill)); color: var(--dsw-alias-label-primary); font-family: ui-monospace, Consolas, monospace; font-size: 12px; line-height: 18px; white-space: pre-wrap; word-break: break-all; }
 @media (hover: hover) {
   .mppPrimary:hover:not(:disabled) { background: var(--dsw-alias-button-primary-hover); }
   .mppSecondary:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover-solid); }
@@ -568,11 +652,14 @@ window.__ModuleLoader__.load({
     /**
      * The preset voice picker's options: the live `/v1/audio/voices` list
      * merged over the manual's built-in table, so the picker works even
-     * while the proxy is offline.
+     * while the proxy is offline, then the custom voice library entries
+     * addressed by their name — that name is the `voice` value every call
+     * carries, and its `custom` marker drives the model-switch hint.
      * @param voices - live voice rows from the Host.
-     * @returns ordered `{ id, lang, gender }` options.
+     * @param customVoices - `{ id, name, kind }` rows from the library.
+     * @returns ordered `{ id, lang, gender, custom? }` options.
      */
-    const mergeVoiceOptions = (voices) => {
+    const mergeVoiceOptions = (voices, customVoices) => {
       const options = PRESET_VOICES.map((item) => ({ ...item }));
       const seen = new Set(options.map((item) => item.id));
       for (const voice of Array.isArray(voices) ? voices : []) {
@@ -580,6 +667,13 @@ window.__ModuleLoader__.load({
         if (id !== '' && !seen.has(id)) {
           seen.add(id);
           options.push({ id, lang: '', gender: '' });
+        }
+      }
+      for (const custom of Array.isArray(customVoices) ? customVoices : []) {
+        const name = typeof custom?.name === 'string' ? custom.name : '';
+        if (name !== '' && !seen.has(name)) {
+          seen.add(name);
+          options.push({ id: name, lang: '', gender: '', custom: custom.kind === 'design' ? 'design' : 'clone' });
         }
       }
       return options;
@@ -780,12 +874,14 @@ window.__ModuleLoader__.load({
      * @param props - `t` from the settings renderer and `onSaved` to refresh
      *   the state card after a save that may have restarted the proxy, plus
      *   `onDraftChange` which hands the visible TTS values to the page so the
-     *   Test TTS button can test unsaved edits.
+     *   Test TTS button can test unsaved edits, and `refreshKey` which the
+     *   voice library bumps to refresh its custom-voice list.
      * @returns the card element, or null while the form has not loaded.
      */
-    function ConfigCard({ t, onSaved, onDraftChange }) {
+    function ConfigCard({ t, onSaved, onDraftChange, refreshKey }) {
       const [draft, setDraft] = useState(null);
       const [voices, setVoices] = useState([]);
+      const [customVoices, setCustomVoices] = useState([]);
       const [loadError, setLoadError] = useState(null);
       const [busy, setBusy] = useState(false);
       const [notice, setNotice] = useState(null);
@@ -798,6 +894,7 @@ window.__ModuleLoader__.load({
           const body = await response.json();
           setDraft({ env: { ...body.env }, panel: { ...body.panel } });
           setVoices(Array.isArray(body.voices) ? body.voices : []);
+          setCustomVoices(Array.isArray(body.customVoices) ? body.customVoices : []);
           setLoadError(null);
         } catch (error) {
           setLoadError(error instanceof Error ? error.message : String(error));
@@ -805,6 +902,22 @@ window.__ModuleLoader__.load({
       }, []);
 
       useEffect(() => { void load(); }, [load]);
+
+      // A library change only needs the custom-voice list refreshed; a full
+      // reload would wipe the user's unsaved TTS draft.
+      useEffect(() => {
+        if (refreshKey === undefined || refreshKey === 0) return;
+        void (async () => {
+          try {
+            const response = await fetch(`${ROUTE}/config`, { cache: 'no-store' });
+            if (!response.ok) return;
+            const body = await response.json();
+            setCustomVoices(Array.isArray(body.customVoices) ? body.customVoices : []);
+          } catch {
+            // Keep the previous copy; the next full load repairs it.
+          }
+        })();
+      }, [refreshKey]);
 
       // Mirror the visible TTS fields upward: the page must test exactly what
       // is on screen, saved or not, and a re-load simply refreshes the copy.
@@ -867,9 +980,10 @@ window.__ModuleLoader__.load({
       const panel = draft?.panel ?? {};
       const isClone = panel.ttsModel === 'mimo-v2.5-tts-voiceclone';
       const isDesign = panel.ttsModel === 'mimo-v2.5-tts-voicedesign';
-      const voiceOptions = mergeVoiceOptions(voices);
+      const voiceOptions = mergeVoiceOptions(voices, customVoices);
       const currentVoice = typeof panel.voice === 'string' && panel.voice !== '' ? panel.voice : 'mimo_default';
       const currentMeta = voiceMetaText(t, voiceOptions.find((item) => item.id === currentVoice) ?? { lang: '', gender: '' });
+      const customSelected = customVoices.find((item) => item.name === currentVoice) ?? null;
 
       return h('div', { className: 'mpp-card' },
         h('div', { className: 'mpp-head' },
@@ -966,8 +1080,14 @@ window.__ModuleLoader__.load({
                   },
                   voiceOptions.some((item) => item.id === currentVoice) ? null : h('option', { value: '' }, currentVoice),
                   voiceOptions.map((item) => h('option', { key: item.id, value: item.id },
-                    item.lang === '' && item.gender === '' ? item.id : `${item.id} · ${voiceMetaText(t, item)}`))),
-                  currentMeta === '' ? null : h('span', { className: 'mpp-voiceMeta' }, currentMeta)),
+                    item.custom !== undefined
+                      ? `${item.id} · ${item.custom === 'design' ? t('kindDesign') : t('kindClone')}`
+                      : item.lang === '' && item.gender === '' ? item.id : `${item.id} · ${voiceMetaText(t, item)}`))),
+                  currentMeta === '' ? null : h('span', { className: 'mpp-voiceMeta' }, currentMeta),
+                  customSelected === null
+                    ? null
+                    : h('span', { className: 'mpp-voiceMeta mppWarn' },
+                        fill(t('libraryCustomHint'), { kind: customSelected.kind === 'design' ? t('kindDesign') : t('kindClone') }))),
           isDesign ? h('div', { className: 'mpp-field mpp-wide' },
             h('span', { className: 'mpp-blockLabel' }, t('labelOptimize')),
             h('label', { className: 'mpp-check' },
@@ -1013,6 +1133,340 @@ window.__ModuleLoader__.load({
             onClick: () => { void save(); },
           }, busy ? t('busySave') : t('save')),
           h('span', { className: 'mpp-note mppWarn' }, t('restartHint'))),
+        notice === null ? null : h('p', {
+          className: `mpp-note ${notice.ok ? 'mppOk' : 'mppErr'}`,
+          role: notice.ok ? 'status' : 'alert',
+        }, notice.text));
+    }
+
+    /**
+     * The custom voice library card: create a named voice by cloning a
+     * sample or describing it in text, then rename, audition, delete and
+     * copy its ready-made call example. Every mutation reports through the
+     * shared notice pattern and refreshes both the list and the page's
+     * config card so the voice picker picks new entries up immediately.
+     * @param props - `t` from the settings renderer, plus `onChanged` which
+     *   tells the page the library changed.
+     * @returns the card element.
+     */
+    function VoiceLibraryCard({ t, onChanged }) {
+      const [voices, setVoices] = useState([]);
+      const [loadError, setLoadError] = useState(null);
+      const [busy, setBusy] = useState(null);
+      const [notice, setNotice] = useState(null);
+      // The create form: kind picks between the file and the description.
+      const [kind, setKind] = useState('clone');
+      const [name, setName] = useState('');
+      const [description, setDescription] = useState('');
+      const [file, setFile] = useState(null);
+      // Per-row state: inline rename, the held audition source, and which
+      // row's call example is open.
+      const [editId, setEditId] = useState(null);
+      const [editName, setEditName] = useState('');
+      const [playId, setPlayId] = useState(null);
+      const [playUrl, setPlayUrl] = useState(null);
+      const fileInput = React.useRef(null);
+
+      const load = useCallback(async () => {
+        try {
+          const response = await fetch(`${ROUTE}/voices`, { cache: 'no-store' });
+          if (!response.ok) throw new Error(`HTTP ${response.status}`);
+          const body = await response.json();
+          setVoices(Array.isArray(body.voices) ? body.voices : []);
+          setLoadError(null);
+        } catch (error) {
+          setLoadError(error instanceof Error ? error.message : String(error));
+        }
+      }, []);
+      useEffect(() => { void load(); }, [load]);
+
+      /** Local guards first, then POST the new voice to the Host. */
+      const create = useCallback(async () => {
+        const trimmed = name.trim();
+        if (trimmed.length < 1 || trimmed.length > 40) {
+          setNotice({ ok: false, text: t('libraryInvalidName') });
+          return;
+        }
+        setBusy('create');
+        setNotice(null);
+        try {
+          const payload = { name: trimmed, kind };
+          if (kind === 'clone') {
+            if (file === null) {
+              setNotice({ ok: false, text: t('libraryMissingFile') });
+              return;
+            }
+            if (file.size > 10 * 1024 * 1024) {
+              setNotice({ ok: false, text: t('libraryTooLarge') });
+              return;
+            }
+            const { bytes } = await prepareAudio(file);
+            // A compressed pick can grow past the cap once decoded to PCM.
+            if (bytes.length > 10 * 1024 * 1024) {
+              setNotice({ ok: false, text: t('libraryTooLarge') });
+              return;
+            }
+            payload.audioBase64 = toBase64(bytes);
+            payload.sampleName = file.name;
+          } else {
+            const desc = description.trim();
+            if (desc === '') {
+              setNotice({ ok: false, text: fill(t('libraryCreateFailed'), { code: describeCode(t, 'voice-description-missing') }) });
+              return;
+            }
+            payload.description = desc;
+          }
+          const response = await fetch(`${ROUTE}/voices`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(payload),
+          });
+          const body = await response.json().catch(() => null);
+          if (body === null) throw new Error(`HTTP ${response.status}`);
+          if (body.ok !== true) {
+            setNotice({ ok: false, text: fill(t('libraryCreateFailed'), { code: describeCode(t, body.message) }) });
+            return;
+          }
+          setNotice({ ok: true, text: t('libraryCreated') });
+          setName('');
+          setDescription('');
+          setFile(null);
+          await load();
+          if (onChanged !== undefined) onChanged();
+        } catch (error) {
+          setNotice({ ok: false, text: fill(t('libraryCreateFailed'), { code: error instanceof Error ? error.message : String(error) }) });
+        } finally {
+          setBusy(null);
+          if (fileInput.current !== null) fileInput.current.value = '';
+        }
+      }, [kind, name, description, file, t, load, onChanged]);
+
+      /** PUT the inline-renamed row, then refresh everything. */
+      const rename = useCallback(async (voice) => {
+        const trimmed = editName.trim();
+        if (trimmed.length < 1 || trimmed.length > 40) {
+          setNotice({ ok: false, text: t('libraryInvalidName') });
+          return;
+        }
+        setBusy(`rename:${voice.id}`);
+        setNotice(null);
+        try {
+          const response = await fetch(`${ROUTE}/voices`, {
+            method: 'PUT',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ id: voice.id, name: trimmed }),
+          });
+          const body = await response.json().catch(() => null);
+          if (body === null) throw new Error(`HTTP ${response.status}`);
+          if (body.ok !== true) {
+            setNotice({ ok: false, text: fill(t('libraryRenameFailed'), { code: describeCode(t, body.message) }) });
+            return;
+          }
+          setNotice({ ok: true, text: t('libraryRenamed') });
+          setEditId(null);
+          setEditName('');
+          await load();
+          if (onChanged !== undefined) onChanged();
+        } catch (error) {
+          setNotice({ ok: false, text: fill(t('libraryRenameFailed'), { code: error instanceof Error ? error.message : String(error) }) });
+        } finally {
+          setBusy(null);
+        }
+      }, [editName, t, load, onChanged]);
+
+      /** DELETE one row; a held audition of that voice goes away with it. */
+      const remove = useCallback(async (voice) => {
+        setBusy(`delete:${voice.id}`);
+        setNotice(null);
+        try {
+          const response = await fetch(`${ROUTE}/voices`, {
+            method: 'DELETE',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ id: voice.id }),
+          });
+          const body = await response.json().catch(() => null);
+          if (body === null) throw new Error(`HTTP ${response.status}`);
+          if (body.ok !== true) {
+            setNotice({ ok: false, text: fill(t('libraryDeleteFailed'), { code: describeCode(t, body.message) }) });
+            return;
+          }
+          if (playId === voice.id) {
+            setPlayId(null);
+            setPlayUrl(null);
+          }
+          if (editId === voice.id) {
+            setEditId(null);
+            setEditName('');
+          }
+          setNotice({ ok: true, text: t('libraryDeleted') });
+          await load();
+          if (onChanged !== undefined) onChanged();
+        } catch (error) {
+          setNotice({ ok: false, text: fill(t('libraryDeleteFailed'), { code: error instanceof Error ? error.message : String(error) }) });
+        } finally {
+          setBusy(null);
+        }
+      }, [playId, editId, t, load, onChanged]);
+
+      /** Fetch the clone's stored WAV as a data URL for the row's player. */
+      const play = useCallback(async (voice) => {
+        setBusy(`play:${voice.id}`);
+        setNotice(null);
+        try {
+          const response = await fetch(`${ROUTE}/voices/audio?id=${encodeURIComponent(voice.id)}`, { cache: 'no-store' });
+          const body = await response.json().catch(() => null);
+          if (body === null || body.ok !== true || typeof body.dataUrl !== 'string') {
+            const error = typeof body?.message === 'string' ? describeCode(t, body.message) : `HTTP ${response.status}`;
+            setNotice({ ok: false, text: fill(t('libraryPlayFailed'), { error }) });
+            return;
+          }
+          setPlayId(voice.id);
+          setPlayUrl(body.dataUrl);
+        } catch (error) {
+          setNotice({ ok: false, text: fill(t('libraryPlayFailed'), { error: error instanceof Error ? error.message : String(error) }) });
+        } finally {
+          setBusy(null);
+        }
+      }, [t]);
+
+      /** Copy the row's URL plus its JSON body as one paste-ready snippet. */
+      const copy = useCallback(async (voice) => {
+        const text = `${voice.call?.url ?? ''}\n${JSON.stringify(voice.call?.body ?? {}, null, 2)}`;
+        try {
+          await navigator.clipboard.writeText(text);
+          setNotice({ ok: true, text: t('libraryCopied') });
+        } catch (error) {
+          setNotice({ ok: false, text: fill(t('libraryCopyFailed'), { error: error instanceof Error ? error.message : String(error) }) });
+        }
+      }, [t]);
+
+      const kindLabel = (value) => (value === 'design' ? t('kindDesign') : t('kindClone'));
+
+      return h('div', { className: 'mpp-card' },
+        h('div', { className: 'mpp-head' },
+          h('span', { className: 'mpp-name' }, t('libraryTitle'))),
+        h('p', { className: 'mpp-note' }, t('libraryIntro')),
+        loadError === null ? null : h('p', { className: 'mpp-note mppErr', role: 'alert' }, fill(t('configLoadFailed'), { error: loadError })),
+        h('div', { className: 'mpp-grid' },
+          h(Field, { label: t('libraryKind') },
+            h('select', {
+              className: 'mpp-select',
+              value: kind,
+              disabled: busy !== null,
+              onChange: (event) => setKind(event.target.value),
+            },
+            h('option', { value: 'clone' }, t('kindClone')),
+            h('option', { value: 'design' }, t('kindDesign')))),
+          h(Field, { label: t('libraryName') },
+            h('input', {
+              className: 'mpp-input',
+              type: 'text',
+              value: name,
+              maxLength: 40,
+              spellCheck: false,
+              placeholder: t('libraryNameHint'),
+              disabled: busy !== null,
+              onChange: (event) => setName(event.target.value),
+            })),
+          // The file pick stays outside a <label>: a button inside the
+          // label would trigger the hidden input twice (click + label).
+          kind === 'clone'
+            ? h('div', { className: 'mpp-field mpp-wide' },
+                h('span', { className: 'mpp-blockLabel' }, t('voiceCloneTitle')),
+                h('div', { className: 'mpp-actions' },
+                  h('input', {
+                    ref: fileInput,
+                    type: 'file',
+                    accept: '.wav,.mp3,.m4a,.mp4,.aac,.ogg,.oga,.flac,.webm,audio/*',
+                    style: { display: 'none' },
+                    disabled: busy !== null,
+                    onChange: (event) => setFile(event.target.files?.[0] ?? null),
+                  }),
+                  h('button', {
+                    type: 'button',
+                    className: 'mpp-btn mppSecondary',
+                    disabled: busy !== null,
+                    onClick: () => fileInput.current?.click(),
+                  }, t('chooseRecording')),
+                  file === null ? null : h('span', { className: 'mpp-note' }, file.name)))
+            : h(Field, { label: t('libraryDescription'), wide: true },
+                h('textarea', {
+                  className: 'mpp-textarea',
+                  rows: 2,
+                  value: description,
+                  placeholder: t('libraryDescriptionHint'),
+                  disabled: busy !== null,
+                  onChange: (event) => setDescription(event.target.value),
+                })),
+          h('div', { className: 'mpp-actions mpp-wide' },
+            h('button', {
+              type: 'button',
+              className: 'mpp-btn mppPrimary',
+              disabled: busy !== null,
+              onClick: () => { void create(); },
+            }, busy === 'create' ? t('busyLibraryCreate') : t('libraryCreate')))),
+        loadError === null && voices.length === 0 ? h('p', { className: 'mpp-empty' }, t('libraryEmpty')) : null,
+        voices.map((voice) => h('div', { key: voice.id, className: 'mpp-row' },
+          h('div', { className: 'mpp-rowHead' },
+            editId === voice.id
+              ? h('input', {
+                  className: 'mpp-input',
+                  style: { flex: '1 1 160px', minWidth: 0 },
+                  value: editName,
+                  maxLength: 40,
+                  spellCheck: false,
+                  disabled: busy !== null,
+                  onChange: (event) => setEditName(event.target.value),
+                })
+              : h('span', { className: 'mpp-name' }, voice.name),
+            h('span', { className: 'mpp-badge' }, kindLabel(voice.kind)),
+            h('span', { className: 'mpp-rowMeta' },
+              voice.kind === 'clone'
+                ? fill(t('librarySampleMeta'), { bytes: voice.sampleBytes ?? 0 })
+                : String(voice.description ?? '')),
+            h('div', { className: 'mpp-actions' },
+              editId === voice.id
+                ? h('button', {
+                    type: 'button',
+                    className: 'mpp-btn mppPrimary',
+                    disabled: busy !== null,
+                    onClick: () => { void rename(voice); },
+                  }, t('save'))
+                : h('button', {
+                    type: 'button',
+                    className: 'mpp-btn mppSecondary',
+                    disabled: busy !== null,
+                    onClick: () => { setEditId(voice.id); setEditName(voice.name); setNotice(null); },
+                  }, t('libraryRename')),
+              voice.kind === 'clone'
+                ? h('button', {
+                    type: 'button',
+                    className: 'mpp-btn mppSecondary',
+                    disabled: busy !== null,
+                    onClick: () => { void play(voice); },
+                  }, busy === `play:${voice.id}` ? t('busySamplePlay') : t('libraryPlay'))
+                : null,
+              h('button', {
+                type: 'button',
+                className: 'mpp-btn mppSecondary',
+                disabled: busy !== null,
+                onClick: () => { void remove(voice); },
+              }, t('libraryDelete')))),
+          playId === voice.id && playUrl !== null
+            ? h('audio', { className: 'mpp-audio', controls: true, preload: 'auto', src: playUrl })
+            : null,
+          h('details', { className: 'mpp-guide' },
+            h('summary', { className: 'mpp-guideSummary' }, t('libraryCallTitle')),
+            h('div', { className: 'mpp-guideBody' },
+              h('p', { className: 'mpp-note' }, t('libraryCallHint')),
+              h('pre', { className: 'mpp-code' },
+                `${voice.call?.url ?? ''}\n${JSON.stringify(voice.call?.body ?? {}, null, 2)}`),
+              h('div', { className: 'mpp-actions' },
+                h('button', {
+                  type: 'button',
+                  className: 'mpp-btn mppSecondary',
+                  onClick: () => { void copy(voice); },
+                }, t('libraryCopy'))))))),
         notice === null ? null : h('p', {
           className: `mpp-note ${notice.ok ? 'mppOk' : 'mppErr'}`,
           role: notice.ok ? 'status' : 'alert',
@@ -1240,6 +1694,10 @@ window.__ModuleLoader__.load({
       // reflects the form even before Save.
       const [panelDraft, setPanelDraft] = useState(null);
       const [ttsUrl, setTtsUrl] = useState(null);
+      // Bumped by the voice library after every mutation so the config
+      // card refreshes its custom-voice list without losing the draft.
+      const [libraryEpoch, setLibraryEpoch] = useState(0);
+      const handleLibraryChanged = useCallback(() => setLibraryEpoch((value) => value + 1), []);
 
       const load = useCallback(async () => {
         try {
@@ -1395,7 +1853,8 @@ window.__ModuleLoader__.load({
         }),
         tts?.ok === true && ttsUrl !== null ? h('p', { className: 'mpp-empty' }, t('ttsPlayHint')) : null,
         tts?.audioOmitted === true ? h('p', { className: 'mpp-note mppWarn' }, t('ttsAudioOmitted')) : null,
-        h(ConfigCard, { t, onSaved: load, onDraftChange: setPanelDraft }),
+        h(ConfigCard, { t, onSaved: load, onDraftChange: setPanelDraft, refreshKey: libraryEpoch }),
+        h(VoiceLibraryCard, { t, onChanged: handleLibraryChanged }),
         h(VoiceInputCard, { t }));
     }
 
