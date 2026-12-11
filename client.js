@@ -196,19 +196,37 @@ window.__ModuleLoader__.load({
       samplePlayFailed: 'Could not play the reference audio: {error}',
       'codeNo-sample': 'no reference audio is stored yet',
       libraryTitle: 'Custom voice library',
-      libraryIntro: 'Create named voices by cloning a sample or describing them in text, then call them by name from any OpenAI-compatible client.',
+      libraryIntro: 'Bind any OpenAI-compatible TTS service: name the voice, point it at a model and endpoint, then call it by name from any client.',
       libraryEmpty: 'No custom voices yet — create the first one above.',
       libraryKind: 'Kind',
       kindClone: 'Clone',
       kindDesign: 'Design',
+      kindMapped: 'Mapped',
       libraryName: 'Name',
       libraryNameHint: '1–40 characters, never a preset voice name',
+      libraryModel: 'Model',
+      libraryModelHint: 'Upstream TTS model id, e.g. gpt-4o-mini-tts',
+      libraryBaseUrl: 'Endpoint',
+      libraryBaseUrlHint: 'Base URL of an OpenAI-compatible service; empty = default MiMo upstream',
+      libraryDefaultUpstream: 'default upstream',
+      libraryApiKey: 'API key',
+      libraryApiKeyHint: 'Key sent to that service; empty = the proxy default key',
+      libraryVoiceParam: 'Upstream voice',
+      libraryVoiceParamHint: 'voice value sent upstream; empty keeps the caller’s own',
+      libraryExtraParams: 'Extra parameters',
+      libraryExtraParamsHint: 'Optional JSON object merged into the upstream body, e.g. {"speed": 1.2}',
+      libraryNote: 'Note',
+      libraryNoteHint: 'Optional note shown in the list',
       libraryDescription: 'Voice description',
       libraryDescriptionHint: 'Describe the voice in 1–4 natural sentences',
       libraryCreate: 'Create voice',
       busyLibraryCreate: 'Creating…',
       libraryCreated: 'Voice created.',
       libraryCreateFailed: 'Creating the voice failed: {code}',
+      libraryEdit: 'Edit',
+      libraryEdited: 'Voice updated.',
+      libraryEditFailed: 'Updating the voice failed: {code}',
+      libraryCancel: 'Cancel',
       libraryRename: 'Rename',
       libraryRenamed: 'Voice renamed.',
       libraryRenameFailed: 'Renaming the voice failed: {code}',
@@ -223,9 +241,13 @@ window.__ModuleLoader__.load({
       libraryCopied: 'Call example copied to the clipboard.',
       libraryCopyFailed: 'Copying failed: {error}',
       libraryCustomHint: 'Calling with this voice name makes the proxy switch to the matching MiMo model on its own ({kind} → voiceclone / voicedesign); the model selector is only a reference now.',
+      libraryMappedHint: 'Calling with this voice name relays the request to the bound service with model {model}; the model selector is only a reference now.',
       librarySampleMeta: 'Sample: {bytes} bytes',
       libraryMissingFile: 'Choose a reference audio file first.',
       libraryInvalidName: 'The name must be 1–40 characters.',
+      libraryInvalidModel: 'The model name is required.',
+      libraryInvalidUrl: 'The endpoint must be an http(s) URL, or be left empty.',
+      libraryInvalidJson: 'Extra parameters must be a JSON object.',
       libraryTooLarge: 'The audio must be 10 MB or smaller.',
       'codeVoice-name-taken': 'that voice name is already taken',
       'codeVoice-name-reserved': 'that name belongs to a preset voice',
@@ -234,7 +256,10 @@ window.__ModuleLoader__.load({
       'codeVoice-not-found': 'no custom voice with that id',
       'codeVoice-not-clone': 'only cloned voices have sample audio',
       'codeVoice-description-missing': 'the design voice needs a description',
-      'codeBad-kind': 'the voice kind must be clone or design',
+      'codeBad-kind': 'the voice kind must be clone, design or mapped',
+      'codeBad-model': 'the model name is missing or too long',
+      'codeBad-url': 'the endpoint must be an http(s) URL',
+      'codeBad-extra-params': 'the extra parameters must be a JSON object',
     };
 
     /** Simplified Chinese copy, key-checked against English. */
@@ -385,19 +410,37 @@ window.__ModuleLoader__.load({
       samplePlayFailed: '试听参考音频失败：{error}',
       'codeNo-sample': '尚未保存参考音频',
       libraryTitle: '自定义音色库',
-      libraryIntro: '用音频克隆或文字描述创建命名音色，之后在任何 OpenAI 兼容客户端里按名称调用。',
+      libraryIntro: '绑定任意 OpenAI 兼容 TTS 服务：起个名称、填模型与接口地址，即可在任何客户端按名称调用。',
       libraryEmpty: '还没有自定义音色——在上方创建第一个。',
       libraryKind: '类型',
       kindClone: '克隆',
       kindDesign: '设计',
+      kindMapped: '映射',
       libraryName: '名称',
       libraryNameHint: '1–40 个字符，不能与预置音色重名',
+      libraryModel: '模型',
+      libraryModelHint: '上游 TTS 模型名，如 gpt-4o-mini-tts',
+      libraryBaseUrl: '接口地址',
+      libraryBaseUrlHint: 'OpenAI 兼容服务的 Base URL；留空 = 默认 MiMo 上游',
+      libraryDefaultUpstream: '默认上游',
+      libraryApiKey: 'API Key',
+      libraryApiKeyHint: '发给该服务的密钥；留空 = 代理默认 Key',
+      libraryVoiceParam: '上游 voice',
+      libraryVoiceParamHint: '转发给上游的 voice 值；留空则沿用调用方的',
+      libraryExtraParams: '额外参数',
+      libraryExtraParamsHint: '可选的 JSON 对象，会合并进上游请求体，如 {"speed": 1.2}',
+      libraryNote: '备注',
+      libraryNoteHint: '可选，显示在列表里',
       libraryDescription: '音色描述',
       libraryDescriptionHint: '用 1–4 句自然语言描述这个音色',
       libraryCreate: '创建音色',
       busyLibraryCreate: '创建中…',
       libraryCreated: '音色已创建。',
       libraryCreateFailed: '创建音色失败：{code}',
+      libraryEdit: '编辑',
+      libraryEdited: '音色已更新。',
+      libraryEditFailed: '更新音色失败：{code}',
+      libraryCancel: '取消',
       libraryRename: '重命名',
       libraryRenamed: '音色已重命名。',
       libraryRenameFailed: '重命名失败：{code}',
@@ -412,9 +455,13 @@ window.__ModuleLoader__.load({
       libraryCopied: '调用示例已复制到剪贴板。',
       libraryCopyFailed: '复制失败：{error}',
       libraryCustomHint: '用该音色名称调用时，代理会自动切换到对应的 MiMo 模型（{kind} → voiceclone / voicedesign），此时模型选择器仅作参考。',
+      libraryMappedHint: '用该音色名称调用时，请求会按绑定的模型 {model} 转发到对应服务，此时模型选择器仅作参考。',
       librarySampleMeta: '样本：{bytes} 字节',
       libraryMissingFile: '请先选择参考音频文件。',
       libraryInvalidName: '名称必须为 1–40 个字符。',
+      libraryInvalidModel: '请填写模型名。',
+      libraryInvalidUrl: '接口地址必须是 http(s) 地址，或留空。',
+      libraryInvalidJson: '额外参数必须是 JSON 对象。',
       libraryTooLarge: '音频不能超过 10 MB。',
       'codeVoice-name-taken': '这个音色名称已被占用',
       'codeVoice-name-reserved': '这个名称属于预置音色',
@@ -423,7 +470,10 @@ window.__ModuleLoader__.load({
       'codeVoice-not-found': '没有这个 id 的自定义音色',
       'codeVoice-not-clone': '只有克隆音色才有样本音频',
       'codeVoice-description-missing': '设计音色需要填写描述',
-      'codeBad-kind': '音色类型只能是克隆或设计',
+      'codeBad-kind': '音色类型只能是克隆、设计或映射',
+      'codeBad-model': '模型名缺失或过长',
+      'codeBad-url': '接口地址必须是 http(s) 地址',
+      'codeBad-extra-params': '额外参数必须是 JSON 对象',
     };
 
     /** Fill `{name}` placeholders without pulling in a template library. */
@@ -673,7 +723,8 @@ window.__ModuleLoader__.load({
         const name = typeof custom?.name === 'string' ? custom.name : '';
         if (name !== '' && !seen.has(name)) {
           seen.add(name);
-          options.push({ id: name, lang: '', gender: '', custom: custom.kind === 'design' ? 'design' : 'clone' });
+          const kind = custom.kind === 'clone' || custom.kind === 'design' ? custom.kind : 'mapped';
+          options.push({ id: name, lang: '', gender: '', custom: kind, model: typeof custom.model === 'string' ? custom.model : '' });
         }
       }
       return options;
@@ -1081,13 +1132,15 @@ window.__ModuleLoader__.load({
                   voiceOptions.some((item) => item.id === currentVoice) ? null : h('option', { value: '' }, currentVoice),
                   voiceOptions.map((item) => h('option', { key: item.id, value: item.id },
                     item.custom !== undefined
-                      ? `${item.id} · ${item.custom === 'design' ? t('kindDesign') : t('kindClone')}`
+                      ? `${item.id} · ${item.custom === 'mapped' ? t('kindMapped') : item.custom === 'design' ? t('kindDesign') : t('kindClone')}`
                       : item.lang === '' && item.gender === '' ? item.id : `${item.id} · ${voiceMetaText(t, item)}`))),
                   currentMeta === '' ? null : h('span', { className: 'mpp-voiceMeta' }, currentMeta),
                   customSelected === null
                     ? null
                     : h('span', { className: 'mpp-voiceMeta mppWarn' },
-                        fill(t('libraryCustomHint'), { kind: customSelected.kind === 'design' ? t('kindDesign') : t('kindClone') }))),
+                        customSelected.kind === 'mapped'
+                          ? fill(t('libraryMappedHint'), { model: customSelected.model || '—' })
+                          : fill(t('libraryCustomHint'), { kind: customSelected.kind === 'design' ? t('kindDesign') : t('kindClone') }))),
           isDesign ? h('div', { className: 'mpp-field mpp-wide' },
             h('span', { className: 'mpp-blockLabel' }, t('labelOptimize')),
             h('label', { className: 'mpp-check' },
@@ -1140,10 +1193,11 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * The custom voice library card: create a named voice by cloning a
-     * sample or describing it in text, then rename, audition, delete and
-     * copy its ready-made call example. Every mutation reports through the
-     * shared notice pattern and refreshes both the list and the page's
+     * The custom voice library card: bind an arbitrary OpenAI-compatible
+     * TTS service to a call name — model, endpoint, key, upstream voice,
+     * extra parameters and a note — then rename, edit, audition, delete
+     * and copy the ready-made call example. Every mutation reports through
+     * the shared notice pattern and refreshes both the list and the page's
      * config card so the voice picker picks new entries up immediately.
      * @param props - `t` from the settings renderer, plus `onChanged` which
      *   tells the page the library changed.
@@ -1154,18 +1208,21 @@ window.__ModuleLoader__.load({
       const [loadError, setLoadError] = useState(null);
       const [busy, setBusy] = useState(null);
       const [notice, setNotice] = useState(null);
-      // The create form: kind picks between the file and the description.
-      const [kind, setKind] = useState('clone');
+      // The shared create/edit form: the call name plus the mapping fields.
       const [name, setName] = useState('');
-      const [description, setDescription] = useState('');
-      const [file, setFile] = useState(null);
-      // Per-row state: inline rename, the held audition source, and which
-      // row's call example is open.
+      const [model, setModel] = useState('');
+      const [baseUrl, setBaseUrl] = useState('');
+      const [apiKey, setApiKey] = useState('');
+      const [upstreamVoice, setUpstreamVoice] = useState('');
+      const [extraParams, setExtraParams] = useState('');
+      const [note, setNote] = useState('');
+      // Non-null while the form edits that row instead of creating a new one.
+      const [formEditId, setFormEditId] = useState(null);
+      // Per-row state: inline rename, the held audition source.
       const [editId, setEditId] = useState(null);
       const [editName, setEditName] = useState('');
       const [playId, setPlayId] = useState(null);
       const [playUrl, setPlayUrl] = useState(null);
-      const fileInput = React.useRef(null);
 
       const load = useCallback(async () => {
         try {
@@ -1180,46 +1237,74 @@ window.__ModuleLoader__.load({
       }, []);
       useEffect(() => { void load(); }, [load]);
 
-      /** Local guards first, then POST the new voice to the Host. */
-      const create = useCallback(async () => {
+      /** Clear every form field and leave edit mode. */
+      const resetForm = useCallback(() => {
+        setName('');
+        setModel('');
+        setBaseUrl('');
+        setApiKey('');
+        setUpstreamVoice('');
+        setExtraParams('');
+        setNote('');
+        setFormEditId(null);
+      }, []);
+
+      /**
+       * Local guards shared by create and edit: the name rules, the
+       * required model (creating, or editing a mapping entry), the
+       * http(s)-only endpoint and the JSON-object extra parameters.
+       * @param editing - the row being edited, or null while creating.
+       * @returns the error text, or null when the form may be sent.
+       */
+      const validateForm = useCallback((editing) => {
         const trimmed = name.trim();
-        if (trimmed.length < 1 || trimmed.length > 40) {
-          setNotice({ ok: false, text: t('libraryInvalidName') });
+        if (trimmed.length < 1 || trimmed.length > 40) return t('libraryInvalidName');
+        if (PRESET_VOICES.some((item) => item.id.toLowerCase() === trimmed.toLowerCase())) return t('codeVoice-name-reserved');
+        const modelRequired = editing === null || editing.kind === 'mapped';
+        if (modelRequired && model.trim() === '') return t('libraryInvalidModel');
+        const url = baseUrl.trim();
+        if (url !== '' && !/^https?:\/\/\S+$/i.test(url)) return t('libraryInvalidUrl');
+        const raw = extraParams.trim();
+        if (raw !== '') {
+          let parsed;
+          try {
+            parsed = JSON.parse(raw);
+          } catch {
+            return t('libraryInvalidJson');
+          }
+          if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return t('libraryInvalidJson');
+        }
+        return null;
+      }, [name, model, baseUrl, extraParams, t]);
+
+      /** The mapping fields as one POST/PUT body. */
+      const mappingPayload = useCallback(() => {
+        const raw = extraParams.trim();
+        return {
+          name: name.trim(),
+          model: model.trim(),
+          baseUrl: baseUrl.trim(),
+          apiKey,
+          voice: upstreamVoice.trim(),
+          extraParams: raw === '' ? null : JSON.parse(raw),
+          note: note.trim(),
+        };
+      }, [name, model, baseUrl, apiKey, upstreamVoice, extraParams, note]);
+
+      /** Local guards first, then POST the new mapping voice to the Host. */
+      const create = useCallback(async () => {
+        const invalid = validateForm(null);
+        if (invalid !== null) {
+          setNotice({ ok: false, text: invalid });
           return;
         }
         setBusy('create');
         setNotice(null);
         try {
-          const payload = { name: trimmed, kind };
-          if (kind === 'clone') {
-            if (file === null) {
-              setNotice({ ok: false, text: t('libraryMissingFile') });
-              return;
-            }
-            if (file.size > 10 * 1024 * 1024) {
-              setNotice({ ok: false, text: t('libraryTooLarge') });
-              return;
-            }
-            const { bytes } = await prepareAudio(file);
-            // A compressed pick can grow past the cap once decoded to PCM.
-            if (bytes.length > 10 * 1024 * 1024) {
-              setNotice({ ok: false, text: t('libraryTooLarge') });
-              return;
-            }
-            payload.audioBase64 = toBase64(bytes);
-            payload.sampleName = file.name;
-          } else {
-            const desc = description.trim();
-            if (desc === '') {
-              setNotice({ ok: false, text: fill(t('libraryCreateFailed'), { code: describeCode(t, 'voice-description-missing') }) });
-              return;
-            }
-            payload.description = desc;
-          }
           const response = await fetch(`${ROUTE}/voices`, {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
-            body: JSON.stringify(payload),
+            body: JSON.stringify({ kind: 'mapped', ...mappingPayload() }),
           });
           const body = await response.json().catch(() => null);
           if (body === null) throw new Error(`HTTP ${response.status}`);
@@ -1228,18 +1313,64 @@ window.__ModuleLoader__.load({
             return;
           }
           setNotice({ ok: true, text: t('libraryCreated') });
-          setName('');
-          setDescription('');
-          setFile(null);
+          resetForm();
           await load();
           if (onChanged !== undefined) onChanged();
         } catch (error) {
           setNotice({ ok: false, text: fill(t('libraryCreateFailed'), { code: error instanceof Error ? error.message : String(error) }) });
         } finally {
           setBusy(null);
-          if (fileInput.current !== null) fileInput.current.value = '';
         }
-      }, [kind, name, description, file, t, load, onChanged]);
+      }, [validateForm, mappingPayload, resetForm, t, load, onChanged]);
+
+      /** PUT the edited mapping back; a name-only legacy row keeps its kind. */
+      const update = useCallback(async (voice) => {
+        const invalid = validateForm(voice);
+        if (invalid !== null) {
+          setNotice({ ok: false, text: invalid });
+          return;
+        }
+        setBusy('update');
+        setNotice(null);
+        try {
+          const response = await fetch(`${ROUTE}/voices`, {
+            method: 'PUT',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ id: voice.id, ...mappingPayload() }),
+          });
+          const body = await response.json().catch(() => null);
+          if (body === null) throw new Error(`HTTP ${response.status}`);
+          if (body.ok !== true) {
+            setNotice({ ok: false, text: fill(t('libraryEditFailed'), { code: describeCode(t, body.message) }) });
+            return;
+          }
+          setNotice({ ok: true, text: t('libraryEdited') });
+          resetForm();
+          await load();
+          if (onChanged !== undefined) onChanged();
+        } catch (error) {
+          setNotice({ ok: false, text: fill(t('libraryEditFailed'), { code: error instanceof Error ? error.message : String(error) }) });
+        } finally {
+          setBusy(null);
+        }
+      }, [validateForm, mappingPayload, resetForm, t, load, onChanged]);
+
+      /** Load one row's binding into the form for editing. */
+      const startEdit = useCallback((voice) => {
+        setName(voice.name);
+        setModel(String(voice.model ?? ''));
+        setBaseUrl(String(voice.baseUrl ?? ''));
+        setApiKey(String(voice.apiKey ?? ''));
+        setUpstreamVoice(String(voice.voice ?? ''));
+        setExtraParams(voice.extraParams === null || voice.extraParams === undefined
+          ? ''
+          : JSON.stringify(voice.extraParams, null, 2));
+        setNote(String(voice.note ?? ''));
+        setFormEditId(voice.id);
+        setEditId(null);
+        setEditName('');
+        setNotice(null);
+      }, []);
 
       /** PUT the inline-renamed row, then refresh everything. */
       const rename = useCallback(async (voice) => {
@@ -1298,6 +1429,7 @@ window.__ModuleLoader__.load({
             setEditId(null);
             setEditName('');
           }
+          if (formEditId === voice.id) resetForm();
           setNotice({ ok: true, text: t('libraryDeleted') });
           await load();
           if (onChanged !== undefined) onChanged();
@@ -1306,7 +1438,7 @@ window.__ModuleLoader__.load({
         } finally {
           setBusy(null);
         }
-      }, [playId, editId, t, load, onChanged]);
+      }, [playId, editId, formEditId, resetForm, t, load, onChanged]);
 
       /** Fetch the clone's stored WAV as a data URL for the row's player. */
       const play = useCallback(async (voice) => {
@@ -1340,23 +1472,31 @@ window.__ModuleLoader__.load({
         }
       }, [t]);
 
-      const kindLabel = (value) => (value === 'design' ? t('kindDesign') : t('kindClone'));
+      const kindLabel = (value) => (value === 'design' ? t('kindDesign') : value === 'mapped' ? t('kindMapped') : t('kindClone'));
+
+      /** One row's summary: mapping fields first, legacy sample/description after. */
+      const metaText = (voice) => {
+        if (voice.kind === 'mapped' || String(voice.model ?? '') !== '') {
+          const parts = [String(voice.model ?? '') || '—', String(voice.baseUrl ?? '') || t('libraryDefaultUpstream')];
+          if (String(voice.voice ?? '') !== '') parts.push(String(voice.voice));
+          if (String(voice.note ?? '') !== '') parts.push(String(voice.note));
+          return parts.join(' · ');
+        }
+        if (voice.kind === 'clone') return fill(t('librarySampleMeta'), { bytes: voice.sampleBytes ?? 0 });
+        return String(voice.description ?? '');
+      };
+
+      const formBusy = busy === 'create' || busy === 'update';
 
       return h('div', { className: 'mpp-card' },
         h('div', { className: 'mpp-head' },
           h('span', { className: 'mpp-name' }, t('libraryTitle'))),
         h('p', { className: 'mpp-note' }, t('libraryIntro')),
         loadError === null ? null : h('p', { className: 'mpp-note mppErr', role: 'alert' }, fill(t('configLoadFailed'), { error: loadError })),
+        formEditId === null
+          ? null
+          : h('p', { className: 'mpp-note mppWarn' }, `${t('libraryEdit')} — ${name}`),
         h('div', { className: 'mpp-grid' },
-          h(Field, { label: t('libraryKind') },
-            h('select', {
-              className: 'mpp-select',
-              value: kind,
-              disabled: busy !== null,
-              onChange: (event) => setKind(event.target.value),
-            },
-            h('option', { value: 'clone' }, t('kindClone')),
-            h('option', { value: 'design' }, t('kindDesign')))),
           h(Field, { label: t('libraryName') },
             h('input', {
               className: 'mpp-input',
@@ -1365,46 +1505,95 @@ window.__ModuleLoader__.load({
               maxLength: 40,
               spellCheck: false,
               placeholder: t('libraryNameHint'),
-              disabled: busy !== null,
+              disabled: formBusy,
               onChange: (event) => setName(event.target.value),
             })),
-          // The file pick stays outside a <label>: a button inside the
-          // label would trigger the hidden input twice (click + label).
-          kind === 'clone'
-            ? h('div', { className: 'mpp-field mpp-wide' },
-                h('span', { className: 'mpp-blockLabel' }, t('voiceCloneTitle')),
-                h('div', { className: 'mpp-actions' },
-                  h('input', {
-                    ref: fileInput,
-                    type: 'file',
-                    accept: '.wav,.mp3,.m4a,.mp4,.aac,.ogg,.oga,.flac,.webm,audio/*',
-                    style: { display: 'none' },
-                    disabled: busy !== null,
-                    onChange: (event) => setFile(event.target.files?.[0] ?? null),
-                  }),
-                  h('button', {
-                    type: 'button',
-                    className: 'mpp-btn mppSecondary',
-                    disabled: busy !== null,
-                    onClick: () => fileInput.current?.click(),
-                  }, t('chooseRecording')),
-                  file === null ? null : h('span', { className: 'mpp-note' }, file.name)))
-            : h(Field, { label: t('libraryDescription'), wide: true },
-                h('textarea', {
-                  className: 'mpp-textarea',
-                  rows: 2,
-                  value: description,
-                  placeholder: t('libraryDescriptionHint'),
-                  disabled: busy !== null,
-                  onChange: (event) => setDescription(event.target.value),
-                })),
+          h(Field, { label: `${t('libraryModel')} *` },
+            h('input', {
+              className: 'mpp-input',
+              type: 'text',
+              value: model,
+              spellCheck: false,
+              placeholder: t('libraryModelHint'),
+              disabled: formBusy,
+              onChange: (event) => setModel(event.target.value),
+            })),
+          h(Field, { label: t('libraryBaseUrl') },
+            h('input', {
+              className: 'mpp-input',
+              type: 'url',
+              value: baseUrl,
+              spellCheck: false,
+              placeholder: t('libraryBaseUrlHint'),
+              disabled: formBusy,
+              onChange: (event) => setBaseUrl(event.target.value),
+            })),
+          h(Field, { label: t('libraryApiKey') },
+            h('input', {
+              className: 'mpp-input',
+              type: 'password',
+              value: apiKey,
+              spellCheck: false,
+              autoComplete: 'off',
+              placeholder: t('libraryApiKeyHint'),
+              disabled: formBusy,
+              onChange: (event) => setApiKey(event.target.value),
+            })),
+          h(Field, { label: t('libraryVoiceParam') },
+            h('input', {
+              className: 'mpp-input',
+              type: 'text',
+              value: upstreamVoice,
+              spellCheck: false,
+              placeholder: t('libraryVoiceParamHint'),
+              disabled: formBusy,
+              onChange: (event) => setUpstreamVoice(event.target.value),
+            })),
+          h(Field, { label: t('libraryNote') },
+            h('input', {
+              className: 'mpp-input',
+              type: 'text',
+              value: note,
+              placeholder: t('libraryNoteHint'),
+              disabled: formBusy,
+              onChange: (event) => setNote(event.target.value),
+            })),
+          h(Field, { label: t('libraryExtraParams'), wide: true },
+            h('textarea', {
+              className: 'mpp-textarea',
+              rows: 2,
+              value: extraParams,
+              spellCheck: false,
+              placeholder: t('libraryExtraParamsHint'),
+              disabled: formBusy,
+              onChange: (event) => setExtraParams(event.target.value),
+            })),
           h('div', { className: 'mpp-actions mpp-wide' },
             h('button', {
               type: 'button',
               className: 'mpp-btn mppPrimary',
-              disabled: busy !== null,
-              onClick: () => { void create(); },
-            }, busy === 'create' ? t('busyLibraryCreate') : t('libraryCreate')))),
+              disabled: formBusy,
+              onClick: () => {
+                if (formEditId === null) {
+                  void create();
+                  return;
+                }
+                const target = voices.find((item) => item.id === formEditId);
+                if (target !== undefined) void update(target);
+              },
+            }, busy === 'create'
+              ? t('busyLibraryCreate')
+              : busy === 'update'
+                ? t('busySave')
+                : formEditId === null ? t('libraryCreate') : t('save')),
+            formEditId === null
+              ? null
+              : h('button', {
+                  type: 'button',
+                  className: 'mpp-btn mppSecondary',
+                  disabled: formBusy,
+                  onClick: () => { resetForm(); setNotice(null); },
+                }, t('libraryCancel')))),
         loadError === null && voices.length === 0 ? h('p', { className: 'mpp-empty' }, t('libraryEmpty')) : null,
         voices.map((voice) => h('div', { key: voice.id, className: 'mpp-row' },
           h('div', { className: 'mpp-rowHead' },
@@ -1420,10 +1609,7 @@ window.__ModuleLoader__.load({
                 })
               : h('span', { className: 'mpp-name' }, voice.name),
             h('span', { className: 'mpp-badge' }, kindLabel(voice.kind)),
-            h('span', { className: 'mpp-rowMeta' },
-              voice.kind === 'clone'
-                ? fill(t('librarySampleMeta'), { bytes: voice.sampleBytes ?? 0 })
-                : String(voice.description ?? '')),
+            h('span', { className: 'mpp-rowMeta' }, metaText(voice)),
             h('div', { className: 'mpp-actions' },
               editId === voice.id
                 ? h('button', {
@@ -1438,6 +1624,12 @@ window.__ModuleLoader__.load({
                     disabled: busy !== null,
                     onClick: () => { setEditId(voice.id); setEditName(voice.name); setNotice(null); },
                   }, t('libraryRename')),
+              h('button', {
+                type: 'button',
+                className: 'mpp-btn mppSecondary',
+                disabled: busy !== null,
+                onClick: () => startEdit(voice),
+              }, t('libraryEdit')),
               voice.kind === 'clone'
                 ? h('button', {
                     type: 'button',

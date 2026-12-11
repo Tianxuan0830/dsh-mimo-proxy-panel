@@ -417,7 +417,78 @@ function mapTtsFormat(fmt) {
 /* ------------------------------------------------------------------ */
 
 /** Appended to every TTS model note in GET /v1/audio/voices. */
-const LIBRARY_VOICE_NOTE = 'voice 也可以传面板音色库里保存的自定义音色名称（克隆或设计），代理会自动切换到对应 MiMo 模型。'
+const LIBRARY_VOICE_NOTE = 'voice 也可以传面板音色库里保存的自定义音色名称（克隆、设计或绑定外部服务的映射音色），代理会自动按该绑定转发。'
+
+/**
+ * Relay one request for a *mapped* library voice to the OpenAI-compatible
+ * service the entry binds: the caller's body wins everywhere except
+ * `model` (the entry dictates it) and `voice` (the entry overrides it
+ * when it carries a value), with `extraParams` merged underneath those.
+ * The audio — or the upstream's own error — comes back byte for byte.
+ * @param cfg - the effective proxy config (`baseUrl`, `apiKey`, `timeoutMs`).
+ * @param entry - the library row: `{ model, baseUrl?, apiKey?, voice?, extraParams? }`.
+ * @param body - the parsed `/v1/audio/speech` request body.
+ * @returns `{ buf, contentType, ext, model, format }` for the response head.
+ */
+async function forwardMappedSpeech(cfg, entry, body) {
+  // `root` is the service's API root, in the same format as `.env`'s
+  // MIMO_BASE_URL. Both spellings are accepted — `https://host` and
+  // `https://host/v1` — because an OpenAI-compatible service always
+  // exposes `/v1/audio/speech`, and the default upstream already
+  // carries that segment.
+  let root = String(entry.baseUrl || cfg.baseUrl || '').replace(/\/+$/, '')
+  if (!/\/v1$/.test(root)) root = `${root}/v1`
+  const url = `${root}/audio/speech`
+  const key = String(entry.apiKey || cfg.apiKey || '')
+  const extra = entry.extraParams && typeof entry.extraParams === 'object' && !Array.isArray(entry.extraParams)
+    ? entry.extraParams
+    : {}
+  const payload = { ...body, ...extra }
+  payload.model = String(entry.model)
+  if (typeof entry.voice === 'string' && entry.voice !== '') payload.voice = entry.voice
+
+  const ac = new AbortController()
+  const timer = setTimeout(() => ac.abort(), cfg.timeoutMs)
+  let res
+  try {
+    res = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'audio/*, application/json',
+        Authorization: `Bearer ${key}`,
+      },
+      body: JSON.stringify(payload),
+      signal: ac.signal,
+    })
+  } catch (e) {
+    clearTimeout(timer)
+    if (e?.name === 'AbortError') throw new ApiError(`映射上游超时（${cfg.timeoutMs}ms）`, 504, 'upstream_timeout')
+    throw new ApiError(`无法连接映射上游 ${root}：${e?.message || e}`, 502, 'upstream_error')
+  }
+  const buf = Buffer.from(await res.arrayBuffer())
+  clearTimeout(timer)
+  if (cfg.verbose) cfg.log(`  ← mapped ${root} ${res.status} ${buf.length}B ${payload.model}`)
+  if (!res.ok) {
+    const text = buf.toString('utf8')
+    let msg = text
+    let code = null
+    try {
+      const j = JSON.parse(text)
+      msg = j?.error?.message || j?.message || text
+      code = j?.error?.code || j?.code || null
+    } catch { /* keep the raw text */ }
+    const type = res.status === 401 || res.status === 403 ? 'authentication_error'
+      : res.status === 404 ? 'not_found_error'
+      : res.status === 429 ? 'rate_limit_error'
+      : 'upstream_error'
+    throw new ApiError(`映射上游返回 ${res.status}：${String(msg).slice(0, 500)}`, res.status, type, null, code)
+  }
+  const declared = typeof res.headers?.get === 'function' ? res.headers.get('content-type') : null
+  const contentType = typeof declared === 'string' && declared.trim() !== '' ? declared.trim() : 'audio/mpeg'
+  const ext = contentType.includes('wav') ? 'wav' : contentType.includes('pcm') ? 'pcm' : 'mp3'
+  return { buf, contentType, ext, model: payload.model, format: String(body.response_format || 'mp3') }
+}
 
 function handleModels(res, t0) {
   sendJson(res, 200, {
@@ -437,6 +508,8 @@ function handleVoices(res, readVoices) {
     name: v.name,
     kind: v.kind,
     sampleBytes: v.kind === 'clone' ? (v.sampleBytes || 0) : 0,
+    model: typeof v.model === 'string' ? v.model : '',
+    note: typeof v.note === 'string' ? v.note : '',
   }))
   sendJson(res, 200, {
     object: 'list',
@@ -640,6 +713,25 @@ async function handleSpeech(cfg, req, res, readVoices) {
     throw new ApiError('请求体不是合法 JSON', 400)
   }
 
+  // A mapped library voice binds an arbitrary OpenAI-compatible service:
+  // relay the caller's body there as-is (entry model/voice win) instead of
+  // assembling a MiMo chat/completions request.
+  const bound = findLibraryVoice(readLibraryVoices(readVoices), body.voice)
+  if (bound && typeof bound.model === 'string' && bound.model !== '') {
+    const relay = await forwardMappedSpeech(cfg, bound, body)
+    res.writeHead(200, {
+      'Content-Type': relay.contentType,
+      'Content-Length': relay.buf.length,
+      'Content-Disposition': `inline; filename="speech.${relay.ext}"`,
+      'Cache-Control': 'no-cache',
+      'Access-Control-Allow-Origin': '*',
+      'X-MiMo-Model': relay.model,
+      'X-Voice-Binding': 'mapped',
+    })
+    res.end(relay.buf)
+    return { model: relay.model, format: relay.format, bytes: relay.buf.length, mapped: true }
+  }
+
   let model = normalizeModel(body.model, 'mimo-v2.5-tts')
 
   // A panel library voice switches the model to its own MiMo counterpart.
@@ -770,8 +862,10 @@ async function handleSpeech(cfg, req, res, readVoices) {
  *   saving panel settings can swap it in place without a restart. `log`
  *   receives optional request/upstream lines and may be omitted. `voices` is
  *   an optional getter returning the panel voice library (`{ name, kind,
- *   description?, sampleDataUrl?, sampleBytes? }[]`); a `voice` matching a
- *   library name switches to the clone/design MiMo model automatically.
+ *   description?, sampleDataUrl?, sampleBytes?, model?, baseUrl?, apiKey?,
+ *   voice?, extraParams?, note? }[]`); a `voice` matching a library name
+ *   switches to the clone/design MiMo model, while an entry that carries a
+ *   `model` is relayed to its bound OpenAI-compatible service instead.
  * @returns `{ server, listen, close, startedAt }` for the Host half to own.
  */
 export function createProxyServer(options = {}) {

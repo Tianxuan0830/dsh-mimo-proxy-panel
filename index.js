@@ -521,6 +521,52 @@ function voiceNameKey(name) {
   return String(name).trim().replace(/\s+/g, ' ').toLowerCase()
 }
 
+/**
+ * Parse and validate the v1.5.0 mapping fields of a voices request. A
+ * string `extraParams` is accepted too, because the page sends the textarea
+ * contents as typed; only a JSON object survives.
+ * @param body - the raw request body.
+ * @param requireModel - mapped entries must carry a non-empty model.
+ * @returns `{ ok: true, value }` or `{ ok: false, message }`.
+ */
+function parseVoiceMapping(body, requireModel) {
+  const model = typeof body.model === 'string' ? body.model.trim() : ''
+  if (model.length > 200 || (requireModel && model === '')) {
+    return { ok: false, message: 'bad-model' }
+  }
+  const baseUrl = typeof body.baseUrl === 'string' ? body.baseUrl.trim() : ''
+  if (baseUrl !== '') {
+    let parsed
+    try {
+      parsed = new URL(baseUrl)
+    } catch {
+      return { ok: false, message: 'bad-url' }
+    }
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return { ok: false, message: 'bad-url' }
+    }
+  }
+  const apiKey = typeof body.apiKey === 'string' ? body.apiKey : ''
+  const voice = typeof body.voice === 'string' ? body.voice.trim().slice(0, 200) : ''
+  let extraParams = null
+  if (body.extraParams !== undefined && body.extraParams !== null && body.extraParams !== '') {
+    let parsed = body.extraParams
+    if (typeof parsed === 'string') {
+      try {
+        parsed = JSON.parse(parsed)
+      } catch {
+        return { ok: false, message: 'bad-extra-params' }
+      }
+    }
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+      return { ok: false, message: 'bad-extra-params' }
+    }
+    extraParams = parsed
+  }
+  const note = typeof body.note === 'string' ? body.note.trim().slice(0, 500) : ''
+  return { ok: true, value: { model, baseUrl, apiKey, voice, extraParams, note } }
+}
+
 /** Find one library voice by its display name, ignoring case and spacing. */
 function findLibraryVoice(library, voiceName) {
   if (library === undefined || library.voices === undefined) return undefined
@@ -531,7 +577,9 @@ function findLibraryVoice(library, voiceName) {
 /**
  * Read the persisted voice library; a missing or damaged file returns an
  * empty library. Invalid entries are filtered out so a single bad record
- * cannot break the whole list.
+ * cannot break the whole list. v1.5.0 mapping fields (`model`, `baseUrl`,
+ * `apiKey`, `voice`, `extraParams`, `note`) are optional: records written
+ * by earlier versions keep working and simply read back as empty values.
  * @returns `{ version: 1, voices: [...] }`.
  */
 function readVoiceLibrary() {
@@ -543,7 +591,7 @@ function readVoiceLibrary() {
       if (!voice || typeof voice !== 'object') continue
       const id = typeof voice.id === 'string' ? voice.id.trim() : ''
       const name = cleanVoiceName(voice.name)
-      const kind = voice.kind === 'clone' || voice.kind === 'design' ? voice.kind : ''
+      const kind = voice.kind === 'clone' || voice.kind === 'design' || voice.kind === 'mapped' ? voice.kind : ''
       if (id === '' || name === null || kind === '') continue
       valid.push({
         id,
@@ -553,6 +601,14 @@ function readVoiceLibrary() {
         sampleName: typeof voice.sampleName === 'string' ? voice.sampleName : '',
         sampleBytes: typeof voice.sampleBytes === 'number' ? voice.sampleBytes : 0,
         createdAt: typeof voice.createdAt === 'string' ? voice.createdAt : new Date().toISOString(),
+        model: typeof voice.model === 'string' ? voice.model : '',
+        baseUrl: typeof voice.baseUrl === 'string' ? voice.baseUrl : '',
+        apiKey: typeof voice.apiKey === 'string' ? voice.apiKey : '',
+        voice: typeof voice.voice === 'string' ? voice.voice : '',
+        extraParams: voice.extraParams !== null && typeof voice.extraParams === 'object' && !Array.isArray(voice.extraParams)
+          ? voice.extraParams
+          : null,
+        note: typeof voice.note === 'string' ? voice.note : '',
       })
     }
     return { version: 1, voices: valid }
@@ -599,7 +655,10 @@ function deleteVoiceSample(id) {
 
 /**
  * Build the proxy-facing voice list used by `createProxyServer`.
- * @returns `{ name, kind, description, sampleDataUrl, sampleBytes }[]`.
+ * The mapping fields ride along so the proxy can relay a mapped voice to
+ * the OpenAI-compatible service it binds.
+ * @returns `{ name, kind, description, sampleDataUrl, sampleBytes, model,
+ *   baseUrl, apiKey, voice, extraParams, note }[]`.
  */
 function readVoiceLibraryForProxy() {
   const library = readVoiceLibrary()
@@ -609,6 +668,12 @@ function readVoiceLibraryForProxy() {
     description: voice.description,
     sampleDataUrl: voice.kind === 'clone' ? (readVoiceSampleDataUrl(voice.id) ?? '') : '',
     sampleBytes: voice.sampleBytes,
+    model: voice.model,
+    baseUrl: voice.baseUrl,
+    apiKey: voice.apiKey,
+    voice: voice.voice,
+    extraParams: voice.extraParams,
+    note: voice.note,
   }))
 }
 
@@ -629,6 +694,20 @@ function buildTtsBody(panel, library = { voices: [] }) {
   const custom = voiceName !== '' ? findLibraryVoice(library, voiceName) : undefined
 
   if (custom !== undefined) {
+    // A v1.5.0 mapping voice: the proxy relays this body to the service the
+    // entry binds and overwrites model/voice there, so this side only has to
+    // hand over the caller's own fields under the entry's model.
+    if (custom.kind === 'mapped' || (typeof custom.model === 'string' && custom.model !== '')) {
+      const body = {
+        model: custom.model || 'mimo-v2.5-tts',
+        input,
+        response_format: responseFormat,
+        speed,
+        voice: voiceName,
+      }
+      if (instructions !== '') body.instructions = instructions
+      return body
+    }
     if (custom.kind === 'clone') {
       const sampleDataUrl = readVoiceSampleDataUrl(custom.id)
       if (sampleDataUrl === null) return null
@@ -1054,7 +1133,7 @@ export function apply(ctx) {
     envExists: existsSync(ENV_FILE),
     panel: readPanelFile(),
     voices: await readVoices(target.base),
-    customVoices: readVoiceLibrary().voices.map((voice) => ({ id: voice.id, name: voice.name, kind: voice.kind })),
+    customVoices: readVoiceLibrary().voices.map((voice) => ({ id: voice.id, name: voice.name, kind: voice.kind, model: voice.model || '', note: voice.note || '' })),
     defaults: { env: { ...ENV_DEFAULTS }, panel: { ...PANEL_DEFAULTS } },
   })
 
@@ -1233,10 +1312,16 @@ export function apply(ctx) {
           sampleName: voice.sampleName || '',
           sampleBytes: voice.sampleBytes || 0,
           createdAt: voice.createdAt,
+          model: voice.model || '',
+          baseUrl: voice.baseUrl || '',
+          apiKey: voice.apiKey || '',
+          voice: voice.voice || '',
+          extraParams: voice.extraParams ?? null,
+          note: voice.note || '',
           call: {
             url: `${target.base}/v1/audio/speech`,
             body: {
-              model: 'mimo-v2.5-tts',
+              model: voice.model || 'mimo-v2.5-tts',
               input: '你好，这是自定义音色的试听。',
               voice: voice.name,
               response_format: 'mp3',
@@ -1252,8 +1337,14 @@ export function apply(ctx) {
           sendJson(res, 400, { ok: false, message: 'bad-body' })
           return
         }
-        const kind = body.kind
-        if (kind !== 'clone' && kind !== 'design') {
+        // v1.5.0: an omitted kind with a model is a mapping entry; the
+        // legacy clone/design payloads keep their exact behaviour.
+        const kind = body.kind === 'clone' || body.kind === 'design'
+          ? body.kind
+          : (body.kind === 'mapped' || (body.kind === undefined && typeof body.model === 'string' && body.model.trim() !== '')
+            ? 'mapped'
+            : null)
+        if (kind === null) {
           sendJson(res, 400, { ok: false, message: 'bad-kind' })
           return
         }
@@ -1273,7 +1364,23 @@ export function apply(ctx) {
           return
         }
         let voice
-        if (kind === 'clone') {
+        if (kind === 'mapped') {
+          const mapping = parseVoiceMapping(body, true)
+          if (!mapping.ok) {
+            sendJson(res, 400, { ok: false, message: mapping.message })
+            return
+          }
+          voice = {
+            id: randomUUID(),
+            name,
+            kind: 'mapped',
+            description: '',
+            sampleName: '',
+            sampleBytes: 0,
+            createdAt: new Date().toISOString(),
+            ...mapping.value,
+          }
+        } else if (kind === 'clone') {
           const encoded = typeof body.audioBase64 === 'string' ? body.audioBase64 : ''
           if (encoded === '') {
             sendJson(res, 400, { ok: false, message: 'bad-base64' })
@@ -1372,6 +1479,26 @@ export function apply(ctx) {
           return
         }
         const voice = { ...existing, name: newName, description: newDescription }
+        // v1.5.0 mapping fields ride along when the form sends them: a
+        // legacy entry that gains a model becomes a mapping entry, while a
+        // mapping entry can never drop its required model.
+        const hasMapping = ['model', 'baseUrl', 'apiKey', 'voice', 'extraParams', 'note'].some((key) => key in body)
+        if (hasMapping) {
+          // Only keys the request actually carries are rewritten, so a
+          // note-only or name-only edit can never blank the binding; a
+          // mapped entry may drop its model only by not sending it at all.
+          const mapping = parseVoiceMapping(body, existing.kind === 'mapped' && 'model' in body)
+          if (!mapping.ok) {
+            sendJson(res, 400, { ok: false, message: mapping.message })
+            return
+          }
+          for (const key of ['model', 'baseUrl', 'apiKey', 'voice', 'extraParams', 'note']) {
+            if (key in body) voice[key] = mapping.value[key]
+          }
+          if (existing.kind !== 'mapped' && typeof body.model === 'string' && body.model.trim() !== '') {
+            voice.kind = 'mapped'
+          }
+        }
         library.voices[index] = voice
         writeVoiceLibrary(library.voices)
         sendJson(res, 200, { ok: true, voice })

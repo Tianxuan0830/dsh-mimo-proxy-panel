@@ -5,6 +5,33 @@
 
 All notable changes are documented here. Chinese is the primary language; each entry carries an English summary.
 
+## [1.5.0] - 2026-12-11
+
+自定义音色改为绑定任意 OpenAI 兼容 TTS 服务的模型映射：名称 + 模型 + 接口地址 + 密钥 + 上游 voice + 额外参数 + 备注，voice=名称 调用时按条目路由转发。
+Custom voices now bind any OpenAI-compatible TTS service: name + model + endpoint + key + upstream voice + extra params + note, relayed per entry when called with voice=name.
+
+### 新增 / Added
+
+- **模型映射绑定**：音色库条目新增 `model`（必填）、`baseUrl`（留空回退默认 MiMo 上游）、`apiKey`（留空回退代理默认 Key）、`voice`（上游 voice 参数，留空调用方的原值保留）、`extraParams`（合法 JSON 对象，合并进上游请求体）、`note`（备注）六个字段；`POST /mimo-proxy/voices` 接受 `kind: 'mapped'`（或省略 kind 但带 model），`PUT` 支持整套映射字段更新——仅回写请求里出现的键，纯改名不会清空绑定，映射条目不能清空 model（`bad-model`），地址必须是 http(s)（`bad-url`），额外参数必须是 JSON 对象（`bad-extra-params`）。
+  - *Entries gained `model` (required), `baseUrl`, `apiKey`, `voice`, `extraParams` and `note`; POST accepts `kind: 'mapped'` (or an omitted kind with a model) and PUT rewrites only the keys sent, refuses a dropped model, a non-http(s) endpoint and a non-object extraParams.*
+- **按条目转发**：`POST /v1/audio/speech` 的 `voice` 命中映射条目时，代理把请求体原样转发到 `entry.baseUrl || 默认上游` 的 `/v1/audio/speech`——`model` 以条目为准、`voice` 条目非空时覆盖、`extraParams` 合并其下，`Authorization: Bearer (entry.apiKey || 默认 Key)`；音频响应连同 content-type 原样返回，上游错误状态与正文透传。
+  - *A matching entry relays the body to `entry.baseUrl || default upstream` with the entry's model, its voice when set, extraParams merged underneath and `Bearer (entry.apiKey || default key)`; audio and content-type pass through unchanged, and upstream errors are relayed with their status and body.*
+- **面板音色库卡片改造**：创建/编辑表单改为调用名称、模型名（必填）、接口地址（留空 = 默认 MiMo 上游）、密钥（密码型，留空 = 代理默认 Key）、上游 voice 参数、额外参数 JSON、备注；列表每行显示名称、类型标记（克隆/设计/映射）、模型、接口地址、上游 voice 与备注，保留内联重命名、删除、克隆音色试听与「调用示例」一键复制；校验在本地先行（名称 1–40 字符、不与预置重名、模型必填、http(s) 地址、JSON 对象）。
+  - *The library card's create/edit form now covers name, model (required), endpoint (empty = default MiMo upstream), key (password, empty = proxy default), upstream voice, extra-parameter JSON and a note; rows show the binding summary with rename/edit/delete/audition and the copyable call example, validated locally first.*
+- **TTS 测试与音色下拉**：音色选择器合并映射条目并显示「名称 · 映射」，选中时提示请求会按绑定模型转发、模型选择器仅作参考；测试仍发送面板当前 `voice` 值，Host 组装请求并由代理按条目转发。`GET /mimo-proxy/config` 的 `customVoices` 增加 `model` 与 `note`，`GET /v1/audio/voices` 的 `custom` 条目带上 `model` 与 `note`。
+  - *The voice picker merges mapping entries as "name · Mapping" with a per-entry forwarding hint; `customVoices` gained `model`/`note`, and `/v1/audio/voices` tags custom entries with them too.*
+
+### 变更 / Changed
+
+- **音色库简介与文案**：卡片简介改为「绑定任意 OpenAI 兼容 TTS 服务」，错误码新增 `bad-model` / `bad-url` / `bad-extra-params` 的中英文可读说明；v1.4.0 的克隆/设计条目与全部旧接口行为保持不变。
+  - *The card intro now describes service binding, the new failure codes render as readable prose, and every v1.4.0 clone/design entry keeps its exact behaviour.*
+
+### 新增测试 / Tests
+
+- `test/voices.test.mjs`：映射条目转发到绑定服务（model/voice 被条目覆盖、extraParams 合并、Authorization 为条目 Key、客户端字段保留、不触达 MiMo chat 端点）、留空 baseUrl/key 回退默认上游与默认 Key、无映射字段的旧条目仍走 MiMo 路径（共 9 项）。
+- `test/host.test.mjs`：映射条目 CRUD、`bad-model`/`bad-url`/`bad-extra-params` 校验、省略 kind 的隐式映射、PUT 部分更新与 model 不可清空、`/voices/audio` 拒绝映射条目、tts-test 不本地拒绝映射音色、v1.4.0 旧格式 `voices.json` 兼容读写（共 11 项）。
+  - *voices.test.mjs covers the relay (entry model/voice overriding, extraParams merge, entry key, fallbacks, legacy rows); host.test.mjs covers CRUD, validation, partial PUTs, the sample-route refusal, tts-test and legacy-file compatibility (9 + 11 tests).*
+
 ## [1.4.0] - 2026-12-11
 
 自定义音色库：克隆或文字设计创建命名音色，复制调用链接即可在任何客户端按名称调用。

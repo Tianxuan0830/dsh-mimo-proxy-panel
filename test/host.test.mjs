@@ -344,3 +344,130 @@ test('voices CRUD for clone and design entries', async () => {
   assert.ok(configClone)
   assert.equal(configClone.name, '测试克隆')
 })
+
+test('mapped voices CRUD, validation and legacy-file compatibility', async () => {
+  const post = (payload) => fetch(`${base}/voices`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+  const put = (payload) => fetch(`${base}/voices`, {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+
+  // 1. Create a v1.5.0 mapping entry.
+  const created = await post({
+    name: '映射音色',
+    kind: 'mapped',
+    model: 'gpt-x-tts',
+    baseUrl: 'https://api.example.com/v1',
+    apiKey: 'sk-test',
+    voice: 'alloy',
+    extraParams: { speed: 1.2 },
+    note: '绑定外部服务',
+  })
+  assert.equal(created.status, 200)
+  const createdBody = await created.json()
+  assert.equal(createdBody.ok, true)
+  assert.equal(createdBody.voice.kind, 'mapped')
+  assert.equal(createdBody.voice.model, 'gpt-x-tts')
+  const mappedId = createdBody.voice.id
+
+  // 2. The list carries every mapping field plus a call example.
+  const list = await (await fetch(`${base}/voices`)).json()
+  const row = list.voices.find((v) => v.id === mappedId)
+  assert.ok(row, 'mapped voice appears in list')
+  assert.equal(row.baseUrl, 'https://api.example.com/v1')
+  assert.equal(row.apiKey, 'sk-test')
+  assert.equal(row.voice, 'alloy')
+  assert.deepEqual(row.extraParams, { speed: 1.2 })
+  assert.equal(row.note, '绑定外部服务')
+  assert.equal(row.call.body.model, 'gpt-x-tts')
+
+  // 3. Validation: model is required, baseUrl must be http(s), extraParams a JSON object.
+  const reject = async (payload, message) => {
+    const res = await post(payload)
+    assert.equal(res.status, 400, `${message} (got ${res.status})`)
+    assert.equal((await res.json()).message, message)
+  }
+  await reject({ name: '缺模型', kind: 'mapped' }, 'bad-model')
+  await reject({ name: '坏地址', kind: 'mapped', model: 'm', baseUrl: 'ftp://x' }, 'bad-url')
+  await reject({ name: '坏地址2', kind: 'mapped', model: 'm', baseUrl: 'not a url' }, 'bad-url')
+  await reject({ name: '坏参数', kind: 'mapped', model: 'm', extraParams: '[1, 2]' }, 'bad-extra-params')
+  await reject({ name: '坏参数2', kind: 'mapped', model: 'm', extraParams: '{"a":' }, 'bad-extra-params')
+
+  // An omitted kind plus a model is still accepted as a mapping entry.
+  const implicit = await post({ name: '隐式映射', model: 'implicit-tts' })
+  assert.equal(implicit.status, 200)
+  assert.equal((await implicit.json()).voice.kind, 'mapped')
+
+  // 4. PUT updates mapping fields; a mapped entry can never drop its model.
+  const updated = await (await put({ id: mappedId, model: 'gpt-y-tts', note: '改过' })).json()
+  assert.equal(updated.ok, true)
+  assert.equal(updated.voice.model, 'gpt-y-tts')
+  assert.equal(updated.voice.note, '改过')
+  assert.equal(updated.voice.kind, 'mapped')
+  assert.equal(updated.voice.baseUrl, 'https://api.example.com/v1') // untouched keys stay
+
+  const dropModel = await put({ id: mappedId, model: '' })
+  assert.equal(dropModel.status, 400)
+  assert.equal((await dropModel.json()).message, 'bad-model')
+
+  const renameOnly = await (await put({ id: mappedId, name: '映射音色2' })).json()
+  assert.equal(renameOnly.ok, true)
+  assert.equal(renameOnly.voice.name, '映射音色2')
+  assert.equal(renameOnly.voice.model, 'gpt-y-tts') // mapping survives a name-only edit
+
+  // 5. The sample route refuses a mapping entry.
+  const audio = await fetch(`${base}/voices/audio?id=${encodeURIComponent(mappedId)}`)
+  assert.equal(audio.status, 400)
+  assert.equal((await audio.json()).message, 'voice-not-clone')
+
+  // 6. The config picker hint carries model and note.
+  const config = await (await fetch(`${base}/config`)).json()
+  const hint = config.customVoices.find((v) => v.id === mappedId)
+  assert.ok(hint)
+  assert.equal(hint.kind, 'mapped')
+  assert.equal(hint.model, 'gpt-y-tts')
+  assert.equal(hint.note, '改过')
+
+  // 7. tts-test with the mapping voice is never refused locally: the Host
+  //    builds the body and the request goes out (the throwaway server 404s).
+  const tts = await (await fetch(`${base}/tts-test`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ panel: { voice: '映射音色2', testText: '你好' } }),
+  })).json()
+  assert.notEqual(tts.error, 'voice-sample-missing')
+  assert.notEqual(tts.error, 'description-missing')
+  assert.equal(typeof tts.status, 'number')
+
+  // 8. A v1.4.0 file — rows with no mapping field at all — still reads back.
+  writeFileSync(join(dataDir, 'voices.json'), `${JSON.stringify({
+    version: 1,
+    voices: [{
+      id: 'legacy-1',
+      name: '旧克隆',
+      kind: 'clone',
+      description: '',
+      sampleName: 'a.wav',
+      sampleBytes: 4,
+      createdAt: '2026-12-11T00:00:00.000Z',
+    }],
+  }, null, 2)}\n`)
+  const legacyList = await (await fetch(`${base}/voices`)).json()
+  const legacy = legacyList.voices.find((v) => v.id === 'legacy-1')
+  assert.ok(legacy, 'legacy row survives the read')
+  assert.equal(legacy.kind, 'clone')
+  assert.equal(legacy.model, '')
+  assert.equal(legacy.baseUrl, '')
+  assert.equal(legacy.extraParams, null)
+  const legacyConfig = await (await fetch(`${base}/config`)).json()
+  assert.ok(legacyConfig.customVoices.some((v) => v.name === '旧克隆'))
+  const legacyRename = await (await put({ id: 'legacy-1', name: '旧克隆改' })).json()
+  assert.equal(legacyRename.ok, true)
+  assert.equal(legacyRename.voice.name, '旧克隆改')
+  assert.equal(legacyRename.voice.kind, 'clone') // name-only edits keep the legacy kind
+})

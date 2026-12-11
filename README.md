@@ -17,9 +17,9 @@
 - **配置**：在线编辑代理设置（API Key、上游地址、端口、超时、日志）与 `panel.json`（TTS 测试默认值），Key/上游/超时保存即生效；
 - **接入语音输入**：向 DSH 的 `ctx.speechToText` 注册 `mimo-proxy-asr` 识别器，可一键设为默认识别器；
 - **TTS 冒烟测试**：按所选模型的规范组装请求，用配置卡当前可见值（无需先保存）发起测试，显示耗时与字节数，并在结果下方**直接播放合成语音试听**；失败时附带上游返回的错误详情。
-- **自定义音色库**：用音频克隆或文字设计创建**命名音色**——重命名、试听、删除、复制调用示例，`POST /v1/audio/speech`（`voice` = 名称）即可调用，代理自动切换到对应模型。
+- **自定义音色库**：把任意 OpenAI 兼容 TTS 服务绑定成**命名音色**（模型 + 接口地址 + 密钥 + 上游 voice + 额外参数 + 备注），`POST /v1/audio/speech`（`voice` = 名称）即可按条目路由转发，v1.4.0 的克隆/设计音色继续可用。
 
-**English:** A self-contained DSH settings-page bundle: the OpenAI-compatible MiMo voice proxy runs inside the plugin (health, models, start/stop), its settings and per-model TTS inputs are edited online, an `mimo-proxy-asr` provider is registered into DSH voice input, per-model TTS smoke tests run against the built-in proxy and play their synthesized audio back in the page, and a custom voice library creates named voices to call by name from any OpenAI-compatible client.
+**English:** A self-contained DSH settings-page bundle: the OpenAI-compatible MiMo voice proxy runs inside the plugin (health, models, start/stop), its settings and per-model TTS inputs are edited online, an `mimo-proxy-asr` provider is registered into DSH voice input, per-model TTS smoke tests run against the built-in proxy and play their synthesized audio back in the page, and the custom voice library binds any OpenAI-compatible TTS service to a name you call by voice=name.
 
 ---
 
@@ -64,18 +64,19 @@
 
 **English:** The TTS card switches its inputs with the selected model — preset voice picker / voiceclone reference-sample uploader / voicedesign description with a polish toggle — sharing instructions, text, speed and format, each with a collapsed usage guide.
 
-### 5. 自定义音色库（v1.4.0）
+### 5. 自定义音色库（v1.5.0）
 
-用**音频克隆**或**文字设计**创建命名音色，在面板里管理并复制调用链接，任何 OpenAI 兼容客户端都能按名称调用：
+把**任意 OpenAI 兼容 TTS 服务**绑定成一个可直呼的音色名——每个条目记录【模型名 + 接口地址 + 密钥 + 上游 voice 参数 + 额外参数 + 备注】，用 `voice=名称` 调用时代理按条目路由转发：
 
-- **创建**：类型选「克隆」时上传一段参考音频（浏览器归一化为 16 kHz 单声道 WAV，≤10 MB），选「设计」时用 1–4 句自然语言描述音色；名称 1–40 字符、不能与预置音色重名；
-- **管理**：列表内联重命名、删除，克隆音色可一键**试听**已存样本；
+- **绑定字段**：调用名称（1–40 字符，不与预置音色重名）、模型名（必填，任意上游模型 id）、接口地址（留空 = 默认 MiMo 上游，必须是 http/https）、密钥（留空 = 代理默认 Key，密码型输入）、上游 voice 参数（留空调用方的原值保留）、额外参数（合法 JSON 对象，合并进上游请求体）、备注；
+- **管理**：列表每行显示名称、类型标记（克隆/设计/映射）、模型、接口地址、上游 voice 与备注，支持内联重命名、表单编辑、删除，克隆音色（v1.4.0 条目）仍可一键试听；
 - **调用示例**：每行展开显示 `call.url` 与请求体 JSON，点「复制」即得可直接粘贴的调用样例；用 `POST /v1/audio/speech`（`voice` = 音色名称）调用；
-- **自动切换模型**：代理识别到 `voice` 是自定义音色时，自动改用 `mimo-v2.5-tts-voiceclone`（克隆）或 `mimo-v2.5-tts-voicedesign`（设计），无需手动换模型；
+- **按条目转发**：命中映射条目时，代理把请求体转发到 `条目 baseUrl || 默认上游` 的 `/v1/audio/speech`（地址填 `https://host` 或 `https://host/v1` 均可，自动补齐 `/v1`）——`model` 以条目为准、`voice` 条目非空时覆盖、`extraParams` 合并其下，`Authorization` 用 `Bearer (条目 Key || 默认 Key)`；音频响应连同 content-type 原样返回；
+- **兼容旧条目**：v1.4.0 的克隆/设计音色与 `voices/<id>.wav` 样本原样保留，按名称调用仍自动切换 MiMo voiceclone/voicedesign；
 - **数据位置**：元数据存 `~/.dsh-mimo-proxy/voices.json`，样本存 `~/.dsh-mimo-proxy/voices/<id>.wav`（均不在 npm 包内）；
-- **`GET /v1/audio/voices`**：返回的音色带 `custom` 字段标记是否为自定义音色。
+- **`GET /v1/audio/voices`**：返回的音色带 `custom` 字段，并附 `model` 与 `note` 便于前端展示。
 
-**English:** Create named voices by cloning an audio sample or describing them in text, rename/audition/delete them in the panel, copy the ready-made call example, and call `POST /v1/audio/speech` with `voice` = the name; the proxy switches to `-voiceclone` / `-voicedesign` on its own. Metadata lives in `voices.json`, samples in `voices/<id>.wav`, and `/v1/audio/voices` tags each entry with a `custom` field.
+**English:** Bind any OpenAI-compatible TTS service to a call name — model, endpoint, key, upstream voice, extra parameters and a note — then call `POST /v1/audio/speech` with `voice` = the name and the proxy relays the request per entry (`model` dictated by the entry, its `voice` when set, `extraParams` merged underneath, `Bearer` key falling back to the proxy default); audio and content-type pass through unchanged. v1.4.0 clone/design entries keep their MiMo behaviour, metadata lives in `voices.json`, samples in `voices/<id>.wav`, and `/v1/audio/voices` tags entries with `custom`, `model` and `note`.
 
 ### 6. 语音输入（ASR）接入 DSH
 
@@ -115,7 +116,7 @@ DSH Web 服务器 ──► 本插件 Host 半（index.js）
 小米 MiMo Token Plan 上游（chat/completions）
 ```
 
-所有流量保持同源：浏览器只访问 Harness Web 服务器上的 `/mimo-proxy/*` 路由，由 Host 半在本机访问内置代理，**从不直连 `127.0.0.1:8787`**。代理核心 `proxy.mjs` 与独立项目 [`mimo-openai-proxy`](../mimo-openai-proxy) 的 `server.mjs` 协议完全一致，第三方 OpenAI 客户端也可直接连 `127.0.0.1:8787`。自定义音色按名称调用时代理自动切换到 `mimo-v2.5-tts-voiceclone` / `mimo-v2.5-tts-voicedesign`，对客户端完全透明。
+所有流量保持同源：浏览器只访问 Harness Web 服务器上的 `/mimo-proxy/*` 路由，由 Host 半在本机访问内置代理，**从不直连 `127.0.0.1:8787`**。代理核心 `proxy.mjs` 与独立项目 [`mimo-openai-proxy`](../mimo-openai-proxy) 的 `server.mjs` 协议完全一致，第三方 OpenAI 客户端也可直接连 `127.0.0.1:8787`。自定义音色按名称调用时，代理按条目把请求转发到其绑定的 OpenAI 兼容服务（`model`/`voice` 以条目为准），条目未填地址或密钥则回退默认上游与默认 Key；v1.4.0 的克隆/设计音色仍自动切换 MiMo voiceclone/voicedesign。
 
 ---
 
@@ -176,7 +177,7 @@ New-Item -ItemType SymbolicLink `
 3. **配置卡**：
    - *代理设置*：填入 MiMo API Key 与上游地址 → 保存（托管代理自动重启）；
    - *TTS 模型输入*：选模型 → 按界面提示填该项输入 → 设测试文本/语速/格式 → 保存；
-4. **自定义音色库**：在配置卡下方创建命名音色（克隆上传参考音频，或用文字描述设计），列表里可重命名、试听、删除；展开「调用示例」点「复制」，在任何 OpenAI 客户端用 `POST /v1/audio/speech`（`voice` = 音色名称）调用，代理会自动切换到对应模型；
+4. **自定义音色库**：在配置卡下方把外部 TTS 服务绑定成命名音色——填调用名称、模型名、接口地址、密钥、上游 voice、额外参数与备注（地址/密钥留空则回退默认上游与默认 Key），列表里可重命名、编辑、删除；展开「调用示例」点「复制」，在任何 OpenAI 客户端用 `POST /v1/audio/speech`（`voice` = 音色名称）调用，代理按条目路由转发；
 5. **试听**：改完直接点状态卡的「测试 TTS」（无需先保存），合成语音会在结果下方的播放器里直接播出；音色复刻模式下还可点参考音频区的「试听」检查样本本身；
 6. **语音输入卡**：把默认识别器切到 `mimo-proxy-asr`，点「ASR 测试」验证转写链路；
 7. 回到对话页，使用 DSH 的语音输入按钮开始说话。
@@ -198,6 +199,7 @@ New-Item -ItemType SymbolicLink `
 | 2026-12-10 | **发布 v1.1.0**：代理内嵌进插件、一键安装即用；修复 client 模块注册名（Failed to load plugins 根因）、去除写死路径、配置跨平台化并自动迁移 | v1.1.0: self-contained embedded proxy — one-click install, fixed the client module id, portable data dir with automatic migration |
 | 2026-12-11 | **发布 v1.3.0**：TTS 测试可试听合成语音（携带未保存草稿）、参考音频一键试听、失败显示上游错误详情 | v1.3.0: playable TTS tests with unsaved-draft support, reference-sample playback, upstream error detail |
 | 2026-12-11 | **发布 v1.4.0**：自定义音色库——克隆/设计创建命名音色、内联重命名与试听、调用示例一键复制，TTS 测试音色下拉支持自定义音色 | v1.4.0: custom voice library — clone/design named voices, rename, audition, copy the call example, custom voices in the TTS test |
+| 2026-12-11 | **发布 v1.5.0**：自定义音色改为绑定任意 OpenAI 兼容 TTS 服务的模型映射（名称+模型+接口+密钥+上游voice+额外参数+备注），voice=名称 按条目路由转发 | v1.5.0: custom voices bind arbitrary OpenAI-compatible TTS services — name+model+endpoint+key+voice+extra params+note, relayed per entry |
 
 > 完整变更记录见 [CHANGELOG.md](CHANGELOG.md)。Complete changes: see [CHANGELOG.md](CHANGELOG.md).
 

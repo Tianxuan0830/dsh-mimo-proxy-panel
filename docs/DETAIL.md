@@ -38,20 +38,29 @@ no separate checkout, process, or runtime.
   data URL to the same player style; a missing sample answers 404
   `no-sample`, rendered as readable prose. Uploading or deleting the sample
   clears the held source.
-- **Voice library** — creates named custom voices after the configuration
-  card: a *clone* voice uploads a reference sample (normalized like every
-  other audio intake) while a *design* voice carries a 1–4 sentence
-  description; names are 1–40 characters and may not clash with a preset.
-  Each row renames inline, deletes, plays a clone's stored sample on
-  demand, and expands into a copyable call example — the `call.url`
-  together with the JSON body the Host hands back. Calls go through
-  `POST /v1/audio/speech` with `voice` = the name; the proxy recognizes a
-  library name and switches to `mimo-v2.5-tts-voiceclone` or
-  `-voicedesign` by itself, so the caller never picks a model (the config
-  card's voice picker merges the library entries and shows that hint).
-  Metadata is stored in `voices.json` and samples in `voices/<id>.wav`
-  under the plugin data directory, and `/v1/audio/voices` tags each
-  library entry with `custom`.
+- **Voice library** — binds an arbitrary OpenAI-compatible TTS service
+  to a call name after the configuration card: the entry stores the model
+  (required), the endpoint base URL (empty = the default MiMo upstream,
+  http/https only), the service key (empty = the proxy's default key), the
+  upstream `voice` value (empty keeps the caller's own), an optional JSON
+  object of `extraParams` merged into the upstream body, and a note. Names
+  are 1–40 characters and may not clash with a preset. Each row shows the
+  binding, renames inline, edits through the form, deletes, plays a
+  v1.4.0 clone's stored sample on demand, and expands into a copyable
+  call example — the `call.url` together with the JSON body the Host
+  hands back. Calls go through `POST /v1/audio/speech` with `voice` =
+  the name: the proxy relays the body to `entry.baseUrl` (or the default
+  upstream) at `/v1/audio/speech` with `Authorization: Bearer
+  (entry.apiKey || default key)`, the entry's `model` dictating the
+  request, its `voice` overriding when set, and `extraParams` merged
+  underneath — the audio and its content-type come back byte for byte,
+  and upstream errors keep their status and body. Entries created before
+  v1.5.0 (clone/design) keep their MiMo voiceclone/voicedesign
+  switching untouched, so legacy `voices.json` records read and write
+  normally with the new fields simply empty. Metadata is stored in
+  `voices.json` and samples in `voices/<id>.wav` under the plugin data
+  directory; `/v1/audio/voices` tags each library entry with `custom`
+  plus its `model` and `note`.
 - **Refresh** — re-reads the live state.
 - **Configuration** — an editable form backed by two files in the plugin's
   data directory:
@@ -63,7 +72,8 @@ no separate checkout, process, or runtime.
     `-voiceclone`, `-voicedesign`), and then a per-model input block —
     the preset voice picker (built-in manual table merged with the live
     `/v1/audio/voices` list and the custom voice library, language and
-    gender shown per voice, library entries tagged Clone/Design), the
+    gender shown per voice, library entries tagged Clone/Design/Mapping
+    with their bound model), the
     voiceclone reference-sample uploader, or the voicedesign description
     with its smart text-preview toggle — followed by shared style
     instructions, synthesis text, speed and audio format. Each model

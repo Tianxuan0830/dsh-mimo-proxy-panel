@@ -1,6 +1,6 @@
 {
   "name": "@tianxuan/dsh-mimo-proxy-panel",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "type": "module",
   "license": "MIT",
   "publishConfig": { "access": "public" },
@@ -32,7 +32,7 @@
     "cordis",
     "plugin"
   ],
-  "description": "Self-contained MiMo voice proxy and its settings page: the OpenAI-compatible ASR/TTS proxy for the Xiaomi MiMo models runs inside the plugin — installing the bundle is all it takes. Health, models, start/stop, a TTS smoke test, and an editor for the API key, upstream, port and the per-model TTS inputs with their usage guides. Includes a custom voice library: clone or design named voices, audition them, copy the call example, and call them by name from any OpenAI-compatible client.",
+  "description": "Self-contained MiMo voice proxy and its settings page: the OpenAI-compatible ASR/TTS proxy for the Xiaomi MiMo models runs inside the plugin — installing the bundle is all it takes. Health, models, start/stop, a TTS smoke test, and an editor for the API key, upstream, port and the per-model TTS inputs with their usage guides. Includes a custom voice library that binds any OpenAI-compatible TTS service to a name — model, endpoint, key, upstream voice, extra params and note — relayed per entry when called with voice=name.",
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
