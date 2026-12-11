@@ -121,6 +121,18 @@ window.__ModuleLoader__.load({
       'codeNot-stopped': 'the old listener did not stop',
       'codeBad-body': 'the request body was rejected',
       'codeBad-value': 'the {key} value was rejected',
+      'codeBad-base64': 'the audio upload was not valid base64',
+      'codeBad-size': 'the audio file is empty or larger than 10 MB',
+      'codeWave-too-short': 'the file is shorter than a WAV header',
+      'codeWave-not-riff': 'the Host could not read this as a WAV file',
+      'codeWave-truncated': 'the audio file is cut short — re-export or pick another file',
+      'codeWave-no-fmt': 'the WAV header is missing its format chunk',
+      'codeWave-bad-fmt': 'the WAV sample format is not decodable',
+      'codeWave-bad-rate': 'the WAV sample rate is outside 1–384 kHz',
+      'codeWave-unsupported-codec': 'the WAV is compressed (not PCM or float) — export it as PCM WAV',
+      'codeWave-empty': 'the audio file contains no samples',
+      'codeSample-write-failed': 'the reference audio could not be written to disk',
+      'codeSample-delete-failed': 'the reference audio could not be deleted',
       'codeInternal': 'the Host reported an internal error',
       'codeNot-found': 'the route was not found',
       codeUnknown: 'unexpected reply {code}',
@@ -135,23 +147,25 @@ window.__ModuleLoader__.load({
       voiceDesignLabel: 'Voice design description',
       voiceDesignHint: 'Used by mimo-v2.5-tts-voicedesign as the voice description; 1–4 natural sentences.',
       voiceCloneTitle: 'Voice-cloning reference audio',
-      uploadSample: 'Upload WAV',
+      uploadSample: 'Upload audio',
       deleteSample: 'Delete',
       sampleMissing: 'No reference audio stored yet.',
       sampleStored: 'Stored: {name} ({bytes} bytes)',
       sampleSaved: 'Reference audio saved ({seconds}s).',
+      sampleConverted: 'Converted from {rate} Hz / {channels} ch to 16 kHz mono.',
       sampleDeleted: 'Reference audio deleted.',
-      sampleTooLarge: 'The reference WAV must be 10 MB or smaller.',
+      sampleTooLarge: 'The reference audio must be 10 MB or smaller.',
       sampleBadFile: 'That file could not be read: {error}',
       runTranscript: 'Transcribe a recording',
-      chooseRecording: 'Choose WAV',
+      chooseRecording: 'Choose audio',
       busyTranscript: 'Transcribing…',
       busySample: 'Saving reference audio…',
       transcriptOk: 'Transcribed in {ms} ms from {seconds}s of audio: {text}',
       transcriptEmpty: 'Transcribed in {ms} ms, but the model heard no speech.',
       transcriptFailed: 'Transcription failed: {error}',
       notRunning: 'Start the proxy to use voice input.',
-      noFileChosen: 'Choose a WAV file first.',
+      noFileChosen: 'Choose an audio file first.',
+      audioTooLarge: 'That recording is too long: the normalized audio must stay under 10 MB.',
       inputSaved: 'Voice input settings saved.',
       inputSaveFailed: 'Saving voice input settings failed: {error}',
       inputProxyDown: 'The proxy is not running; dictation and tests will fail until it starts.',
@@ -166,7 +180,7 @@ window.__ModuleLoader__.load({
       optimizeHint: 'Let voicedesign polish (or generate) the utterance text before speaking; the test phrase can stay a rough draft.',
       labelGuide: 'How this model is customized',
       guideTts: 'Preset-voice synthesis with real streaming and a singing mode.\n· Style instructions: natural language in the field above; they are never spoken aloud.\n· Inline tags inside the test phrase: (happy)Great!, (sing)lyrics, [speed up], (tense, deep breath).\n· Director mode: describe role / scene / guidance as three parts.\n· Speed 0.25–4 is translated into a natural-language hint.\nDoes not support voice design or voice cloning.',
-      guideClone: '· Upload a few clear seconds of reference audio (WAV/MP3, ≤10 MB); no training needed.\n· Style instructions are optional.\n· Does not support singing, preset voices or voice design.\n· Streaming currently falls back to one-shot delivery.\n· Without a stored sample the test asks you to upload one first.',
+      guideClone: '· Upload a few clear seconds of reference audio (WAV, MP3, M4A, OGG, FLAC, ≤10 MB); any sample rate and channel count is converted to 16 kHz mono.\n· Style instructions are optional.\n· Does not support singing, preset voices or voice design.\n· Streaming currently falls back to one-shot delivery.\n· Without a stored sample the test asks you to upload one first.',
       guideDesign: '· Describe the voice in 1–4 sentences: gender, age, timbre, mood, pace, persona, scene.\n· Keep it consistent — avoid contradictory traits and post-processing words like reverb or echo.\n· This model rejects the preset voice field; the description above decides the voice.\n· With smart text preview on, the utterance text is polished before synthesis.',
       guideCommon: '· Model, voice, style, speed and format are stored in panel.json; Save applies them to the test and to synthesis.\n· Formats: mp3 / wav.\n· Full parameter manual: README.md chapter 4 of this bundle.',
       genderFemale: 'Female',
@@ -249,6 +263,18 @@ window.__ModuleLoader__.load({
       'codeNot-stopped': '旧监听没能停下',
       'codeBad-body': '请求体被拒绝',
       'codeBad-value': '{key} 的值不合法',
+      'codeBad-base64': '音频上传的 base64 不合法',
+      'codeBad-size': '音频为空或超过 10 MB',
+      'codeWave-too-short': '文件比 WAV 头还短',
+      'codeWave-not-riff': 'Host 无法把这个文件当作 WAV 读取',
+      'codeWave-truncated': '音频文件被截断了，请重新导出或换一个文件',
+      'codeWave-no-fmt': 'WAV 头里缺少格式信息',
+      'codeWave-bad-fmt': 'WAV 的采样格式无法解码',
+      'codeWave-bad-rate': 'WAV 采样率超出 1–384 kHz',
+      'codeWave-unsupported-codec': '这个 WAV 是压缩编码（非 PCM/浮点），请导出为 PCM WAV',
+      'codeWave-empty': '音频文件里没有采样数据',
+      'codeSample-write-failed': '参考音频写入磁盘失败',
+      'codeSample-delete-failed': '参考音频删除失败',
       'codeInternal': 'Host 报告内部错误',
       'codeNot-found': '路由不存在',
       codeUnknown: '意外的响应 {code}',
@@ -263,23 +289,25 @@ window.__ModuleLoader__.load({
       voiceDesignLabel: '音色设计描述',
       voiceDesignHint: 'mimo-v2.5-tts-voicedesign 用它描述音色，写 1–4 句自然语言。',
       voiceCloneTitle: '克隆参考音频',
-      uploadSample: '上传 WAV',
+      uploadSample: '上传音频',
       deleteSample: '删除',
       sampleMissing: '尚未保存参考音频。',
       sampleStored: '已保存：{name}（{bytes} 字节）',
       sampleSaved: '参考音频已保存（{seconds} 秒）。',
+      sampleConverted: '已从 {rate} Hz / {channels} 声道转换为 16 kHz 单声道。',
       sampleDeleted: '参考音频已删除。',
-      sampleTooLarge: '参考 WAV 不能超过 10 MB。',
+      sampleTooLarge: '参考音频不能超过 10 MB。',
       sampleBadFile: '读取该文件失败：{error}',
       runTranscript: '转写一段录音',
-      chooseRecording: '选择 WAV',
+      chooseRecording: '选择录音',
       busyTranscript: '转写中…',
       busySample: '保存参考音频中…',
       transcriptOk: '转写成功：音频 {seconds} 秒，耗时 {ms} 毫秒 —— {text}',
       transcriptEmpty: '转写完成（{ms} 毫秒），但没有识别到语音。',
       transcriptFailed: '转写失败：{error}',
       notRunning: '请先启动代理，语音输入才能用。',
-      noFileChosen: '请先选择一个 WAV 文件。',
+      noFileChosen: '请先选择一个音频文件。',
+      audioTooLarge: '这段录音太长了：归一化后的音频必须小于 10 MB。',
       inputSaved: '语音输入设置已保存。',
       inputSaveFailed: '保存语音输入设置失败：{error}',
       inputProxyDown: '代理没有在运行；听写和测试在它启动前都会失败。',
@@ -294,7 +322,7 @@ window.__ModuleLoader__.load({
       optimizeHint: '让 voicedesign 在合成前先润色（或生成）播报文本，下方测试文本只写个大意即可。',
       labelGuide: '该模型的自定义方式',
       guideTts: '预置音色合成，支持真流式与唱歌模式。\n· 风格指令：写在上方输入框，自然语言即可，不会被念出来。\n· 行内标签：直接写进测试文本，如 (开心)太好了！、(唱歌)歌词、[语速加快]、（紧张，深呼吸）。\n· 导演模式：按角色 / 场景 / 指导三段式描述。\n· 语速 0.25–4，代理会翻译成自然语言语速提示。\n不支持音色设计与音色复刻。',
-      guideClone: '· 上传几秒清晰的参考音频（WAV/MP3，≤10MB），无需训练。\n· 风格指令可选填。\n· 不支持唱歌、预置音色与音色设计。\n· 流式当前为兼容模式：推理完成后一次性返回。\n· 没有保存参考音频时，测试会提示先上传。',
+      guideClone: '· 上传几秒清晰的参考音频（WAV/MP3/M4A/OGG/FLAC，≤10MB）；任意采样率与声道数都会自动转成 16 kHz 单声道。\n· 风格指令可选填。\n· 不支持唱歌、预置音色与音色设计。\n· 流式当前为兼容模式：推理完成后一次性返回。\n· 没有保存参考音频时，测试会提示先上传。',
       guideDesign: '· 音色描述写 1–4 句：性别/年龄/音质/情绪/语速/人设/场景。\n· 保持一致、避免互相矛盾的特征，别写混响、回声等后期处理词。\n· 该模型不接受预置音色字段，声音完全由上方描述决定。\n· 开启智能润色后，播报文本会先被改写再合成。',
       guideCommon: '· 模型、音色、风格、语速与格式保存在 panel.json，点「保存」后立即用于测试与合成。\n· 音频格式：mp3 / wav。\n· 完整参数手册：插件包 README.md 第 4 章。',
       genderFemale: '女',
@@ -322,12 +350,99 @@ window.__ModuleLoader__.load({
       return btoa(binary);
     };
 
+    /** The one sample rate MiMo speech accepts; the browser resamples to it. */
+    const TARGET_RATE = 16000;
+
+    /**
+     * Encode mono float samples as a canonical 16-bit PCM WAV.
+     * @param samples - mono samples in [-1, 1].
+     * @param sampleRate - rate in Hz.
+     * @returns the WAV bytes.
+     */
+    const encodeWav16 = (samples, sampleRate) => {
+      const dataBytes = samples.length * 2;
+      const file = new ArrayBuffer(44 + dataBytes);
+      const view = new DataView(file);
+      const writeText = (offset, text) => {
+        for (let i = 0; i < text.length; i += 1) view.setUint8(offset + i, text.charCodeAt(i));
+      };
+      writeText(0, 'RIFF');
+      view.setUint32(4, 36 + dataBytes, true);
+      writeText(8, 'WAVE');
+      writeText(12, 'fmt ');
+      view.setUint32(16, 16, true);
+      view.setUint16(20, 1, true);
+      view.setUint16(22, 1, true);
+      view.setUint32(24, sampleRate, true);
+      view.setUint32(28, sampleRate * 2, true);
+      view.setUint16(32, 2, true);
+      view.setUint16(34, 16, true);
+      writeText(36, 'data');
+      view.setUint32(40, dataBytes, true);
+      for (let i = 0; i < samples.length; i += 1) {
+        const value = Math.max(-1, Math.min(1, samples[i]));
+        view.setInt16(44 + i * 2, Math.round(value * 32767), true);
+      }
+      return new Uint8Array(file);
+    };
+
+    /**
+     * Decode whatever the browser can read (WAV, MP3, M4A, OGG, FLAC, WebM)
+     * into the 16 kHz mono WAV every MiMo speech call needs. The browser's own
+     * decoder does the format work and `OfflineAudioContext` does the
+     * downmix/resample, so no server-side codec is required.
+     * @param raw - the file's bytes.
+     * @returns the normalized WAV, or null when decoding is unsupported.
+     */
+    const toMono16kWav = async (raw) => {
+      const AudioCtx = window.AudioContext ?? window.webkitAudioContext;
+      const OfflineCtx = window.OfflineAudioContext ?? window.webkitOfflineAudioContext;
+      if (AudioCtx === undefined || OfflineCtx === undefined) return null;
+      const decoder = new AudioCtx();
+      try {
+        // decodeAudioData detaches its input, so hand it a private copy.
+        const decoded = await decoder.decodeAudioData(raw.slice(0));
+        const frames = Math.max(1, Math.ceil(decoded.duration * TARGET_RATE));
+        const offline = new OfflineCtx(1, frames, TARGET_RATE);
+        const source = offline.createBufferSource();
+        source.buffer = decoded;
+        source.connect(offline.destination);
+        source.start();
+        const rendered = await offline.startRendering();
+        return encodeWav16(rendered.getChannelData(0), TARGET_RATE);
+      } finally {
+        if (typeof decoder.close === 'function') void decoder.close();
+      }
+    };
+
+    /**
+     * Prepare one picked file for a MiMo speech call: normalize it in the
+     * browser when possible, otherwise hand the Host the original bytes and
+     * let it explain what is wrong.
+     * @param file - the `File` from an upload input.
+     * @returns `{ bytes, converted }`.
+     */
+    const prepareAudio = async (file) => {
+      const raw = await file.arrayBuffer();
+      let converted = null;
+      try {
+        converted = await toMono16kWav(raw);
+      } catch {
+        converted = null;
+      }
+      return { bytes: converted ?? new Uint8Array(raw), converted: converted !== null };
+    };
+
     /** Read a Host result code as localized prose; unknown codes fall back to the page's own language. */
     const describeCode = (t, code, extra) => {
       const text = typeof code === 'string' && code !== '' ? code : null;
       if (text === null) return t('codeUnknown').replace('{code}', '—');
       const key = `code${text.charAt(0).toUpperCase()}${text.slice(1)}`;
-      return fill(en[key] === undefined ? t('codeUnknown') : t(key), { code: text, ...extra });
+      if (en[key] !== undefined) return fill(t(key), { code: text, ...extra });
+      // Free-form upstream text (an HTTP error body, a decoder message) reads
+      // better verbatim than as "unexpected reply".
+      if (/\s/.test(text)) return text;
+      return fill(t('codeUnknown'), { code: text, ...extra });
     };
 
     /** Uptime in the largest unit that stays readable. */
@@ -501,7 +616,13 @@ window.__ModuleLoader__.load({
             setNotice({ ok: false, text: t('sampleTooLarge') });
             return;
           }
-          const bytes = new Uint8Array(await chosen.arrayBuffer());
+          const { bytes, converted } = await prepareAudio(chosen);
+          // An MP3 that fits the picker cap can still grow past it once it is
+          // decoded to PCM, so the converted size is the one that matters.
+          if (bytes.length > 10 * 1024 * 1024) {
+            setNotice({ ok: false, text: t('sampleTooLarge') });
+            return;
+          }
           const response = await fetch(`${ROUTE}/voice-sample`, {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
@@ -510,11 +631,17 @@ window.__ModuleLoader__.load({
           const body = await response.json().catch(() => null);
           if (body === null) throw new Error(`HTTP ${response.status}`);
           if (body.ok !== true) {
-            setNotice({ ok: false, text: fill(t('sampleBadFile'), { error: typeof body.message === 'string' ? body.message : `HTTP ${response.status}` }) });
+            setNotice({ ok: false, text: fill(t('sampleBadFile'), { error: typeof body.message === 'string' ? describeCode(t, body.message) : `HTTP ${response.status}` }) });
             return;
           }
           setSample({ present: true, bytes: body.bytes, name: body.name });
-          setNotice({ ok: true, text: fill(t('sampleSaved'), { seconds: Math.round((body.seconds ?? 0) * 10) / 10 }) });
+          const saved = fill(t('sampleSaved'), { seconds: Math.round((body.seconds ?? 0) * 10) / 10 });
+          const didConvert = converted || body.converted === true;
+          const source = body.source ?? null;
+          const convertedText = didConvert && source !== null
+            ? ` ${fill(t('sampleConverted'), { rate: source.sampleRate, channels: source.channels })}`
+            : '';
+          setNotice({ ok: true, text: `${saved}${convertedText}` });
         } catch (error) {
           setNotice({ ok: false, text: fill(t('sampleBadFile'), { error: error instanceof Error ? error.message : String(error) }) });
         } finally {
@@ -531,7 +658,7 @@ window.__ModuleLoader__.load({
           const response = await fetch(`${ROUTE}/voice-sample`, { method: 'DELETE' });
           const body = await response.json().catch(() => null);
           if (body === null || body.ok !== true) {
-            setNotice({ ok: false, text: fill(t('sampleBadFile'), { error: typeof body?.message === 'string' ? body.message : `HTTP ${response.status}` }) });
+            setNotice({ ok: false, text: fill(t('sampleBadFile'), { error: typeof body?.message === 'string' ? describeCode(t, body.message) : `HTTP ${response.status}` }) });
             return;
           }
           setSample({ present: false, bytes: 0, name: '' });
@@ -554,7 +681,7 @@ window.__ModuleLoader__.load({
             h('input', {
               ref: fileInput,
               type: 'file',
-              accept: '.wav,audio/wav',
+              accept: '.wav,.mp3,.m4a,.mp4,.aac,.ogg,.oga,.flac,.webm,audio/*',
               style: { display: 'none' },
               onChange: (event) => { void upload(event.target.files?.[0] ?? null); },
             }),
@@ -903,7 +1030,11 @@ window.__ModuleLoader__.load({
         setNotice(null);
         setTranscript(null);
         try {
-          const bytes = new Uint8Array(await file.arrayBuffer());
+          const { bytes } = await prepareAudio(file);
+          if (bytes.length > 10 * 1024 * 1024) {
+            setNotice({ ok: false, text: t('audioTooLarge') });
+            return;
+          }
           const response = await fetch(`${ROUTE}/asr-test`, {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
@@ -912,7 +1043,7 @@ window.__ModuleLoader__.load({
           const body = await response.json().catch(() => null);
           if (body === null) throw new Error(`HTTP ${response.status}`);
           if (body.ok !== true) {
-            setNotice({ ok: false, text: fill(t('transcriptFailed'), { error: typeof body.message === 'string' ? body.message : `HTTP ${response.status}` }) });
+            setNotice({ ok: false, text: fill(t('transcriptFailed'), { error: typeof body.message === 'string' ? describeCode(t, body.message) : `HTTP ${response.status}` }) });
             return;
           }
           setTranscript(body);
@@ -987,7 +1118,7 @@ window.__ModuleLoader__.load({
           h('input', {
             ref: transcriptInput,
             type: 'file',
-            accept: '.wav,audio/wav',
+            accept: '.wav,.mp3,.m4a,.mp4,.aac,.ogg,.oga,.flac,.webm,audio/*',
             style: { display: 'none' },
             onChange: (event) => { setFile(event.target.files?.[0] ?? null); },
           }),

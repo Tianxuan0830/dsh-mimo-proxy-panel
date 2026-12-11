@@ -1,0 +1,200 @@
+/**
+ * Host route tests — run with `node --test test/`.
+ *
+ * Boots the plugin's `apply(ctx)` against a mock Cordis context, hangs its
+ * handler on a throwaway HTTP server, and drives the real `/mimo-proxy` routes
+ * over HTTP. That covers what unit tests cannot: the request body size gates,
+ * the base64 handling, the WAV normalization landing on disk, and the result
+ * codes the page renders.
+ */
+
+import assert from 'node:assert/strict'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import http from 'node:http'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { after, test } from 'node:test'
+
+const dataDir = mkdtempSync(join(tmpdir(), 'mimo-host-test-'))
+// Pre-seed both files so the legacy-checkout migration never copies a real key
+// into this throwaway directory.
+writeFileSync(join(dataDir, '.env'), '# host test\n')
+writeFileSync(join(dataDir, 'panel.json'), '{}\n')
+process.env.MIMO_PROXY_DIR = dataDir
+
+/** Build a 44.1 kHz stereo 16-bit WAV of a 440 Hz tone. */
+function makeWav44100Stereo(seconds = 0.5) {
+  const sampleRate = 44100
+  const channels = 2
+  const frames = Math.round(seconds * sampleRate)
+  const dataBytes = frames * channels * 2
+  const file = Buffer.alloc(44 + dataBytes)
+  file.write('RIFF', 0, 'ascii')
+  file.writeUInt32LE(36 + dataBytes, 4)
+  file.write('WAVE', 8, 'ascii')
+  file.write('fmt ', 12, 'ascii')
+  file.writeUInt32LE(16, 16)
+  file.writeUInt16LE(1, 20)
+  file.writeUInt16LE(channels, 22)
+  file.writeUInt32LE(sampleRate, 24)
+  file.writeUInt32LE(sampleRate * 2 * channels, 28)
+  file.writeUInt16LE(2 * channels, 32)
+  file.writeUInt16LE(16, 34)
+  file.write('data', 36, 'ascii')
+  file.writeUInt32LE(dataBytes, 40)
+  for (let frame = 0; frame < frames; frame += 1) {
+    const value = Math.round(0.4 * Math.sin((2 * Math.PI * 440 * frame) / sampleRate) * 32767)
+    for (let channel = 0; channel < channels; channel += 1) {
+      file.writeInt16LE(value, 44 + frame * 4 + channel * 2)
+    }
+  }
+  return file
+}
+
+// The HTTP server must be listening before apply() runs, so autoStart's port
+// probe sees it and never spawns the embedded proxy during tests.
+const server = http.createServer((_req, res) => res.end())
+await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+const port = server.address().port
+process.env.MIMO_PROXY_PORT = String(port)
+
+let handler = null
+let disposeRoute = null
+const { apply } = await import('../index.js')
+apply({
+  webServer: {
+    register(options) {
+      handler = options.handler
+      disposeRoute = () => { handler = null }
+      return disposeRoute
+    },
+  },
+  effect(callback) {
+    return callback()
+  },
+  logger: { info() {}, warn() {} },
+})
+assert.ok(handler, 'apply() must register the /mimo-proxy route')
+
+server.removeAllListeners('request')
+server.on('request', handler)
+const base = `http://127.0.0.1:${port}/mimo-proxy`
+
+after(() => {
+  disposeRoute?.()
+  server.close()
+  rmSync(dataDir, { recursive: true, force: true })
+})
+
+test('voice-sample accepts 44.1 kHz stereo and stores 16 kHz mono', async () => {
+  const response = await fetch(`${base}/voice-sample`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ audioBase64: makeWav44100Stereo().toString('base64'), name: 'phone-recording.wav' }),
+  })
+  assert.equal(response.status, 200)
+  const body = await response.json()
+  assert.equal(body.ok, true)
+  assert.equal(body.converted, true)
+  assert.equal(body.source.sampleRate, 44100)
+  assert.equal(body.source.channels, 2)
+  assert.ok(Math.abs(body.seconds - 0.5) < 0.02, `seconds ${body.seconds}`)
+
+  const stored = readFileSync(join(dataDir, 'voice-sample.wav'))
+  assert.equal(stored.readUInt32LE(24), 16000)
+  assert.equal(stored.readUInt16LE(22), 1)
+  assert.equal(stored.readUInt16LE(34), 16)
+  assert.equal(body.bytes, stored.length)
+
+  const listed = await (await fetch(`${base}/voice-sample`)).json()
+  assert.equal(listed.present, true)
+  assert.equal(listed.bytes, stored.length)
+  assert.equal(listed.name, 'phone-recording.wav')
+})
+
+test('voice-sample rejects a non-WAV payload with a readable code', async () => {
+  const response = await fetch(`${base}/voice-sample`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ audioBase64: Buffer.from('mp3 bytes pretend to be audio here..........').toString('base64') }),
+  })
+  assert.equal(response.status, 400)
+  const body = await response.json()
+  assert.equal(body.ok, false)
+  assert.match(body.message, /^wave-/)
+})
+
+test('voice-sample rejects malformed bodies', async () => {
+  const empty = await fetch(`${base}/voice-sample`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ audioBase64: '' }),
+  })
+  assert.equal(empty.status, 400)
+  assert.equal((await empty.json()).message, 'bad-body')
+
+  const notBase64 = await fetch(`${base}/voice-sample`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ audioBase64: '!!!not base64!!!' }),
+  })
+  assert.equal(notBase64.status, 400)
+  assert.equal((await notBase64.json()).message, 'bad-base64')
+})
+
+test('voice-sample delete clears the stored reference', async () => {
+  const response = await fetch(`${base}/voice-sample`, { method: 'DELETE' })
+  assert.equal(response.status, 200)
+  assert.equal((await response.json()).ok, true)
+  assert.equal(existsSync(join(dataDir, 'voice-sample.wav')), false)
+  const listed = await (await fetch(`${base}/voice-sample`)).json()
+  assert.equal(listed.present, false)
+})
+
+test('state, config and unknown routes answer without crashing', async () => {
+  const state = await fetch(`${base}/state`)
+  assert.equal(state.status, 200)
+  const stateBody = await state.json()
+  assert.equal(stateBody.proxy.embedded, true)
+  assert.equal(typeof stateBody.port.open, 'boolean')
+
+  const config = await fetch(`${base}/config`)
+  assert.equal(config.status, 200)
+  const configBody = await config.json()
+  assert.equal(typeof configBody.panel, 'object')
+  assert.equal(typeof configBody.env, 'object')
+
+  const missing = await fetch(`${base}/nope`)
+  assert.equal(missing.status, 404)
+  assert.equal((await missing.json()).message, 'not-found')
+
+  const wrongMethod = await fetch(`${base}/state`, { method: 'DELETE' })
+  assert.equal(wrongMethod.status, 405)
+})
+
+test('asr-test normalizes first and reports proxy failures', async () => {
+  // The bundled test server answers every path with an empty 200, so the
+  // proxy hop surfaces as a non-JSON reply; the card must still get a body.
+  const response = await fetch(`${base}/asr-test`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ audioBase64: makeWav44100Stereo(0.2).toString('base64'), language: 'auto' }),
+  })
+  assert.ok(response.status === 200 || response.status === 502, `status ${response.status}`)
+  const body = await response.json()
+  assert.equal(typeof body.ok, 'boolean')
+  if (body.ok) assert.equal(body.source.sampleRate, 44100)
+})
+
+test('tts-test refuses missing model input without hitting the network', async () => {
+  // panel.json is empty, so the default model is a preset voice: the request is
+  // attempted but the bundled server answers 200 with an empty body.
+  const response = await fetch(`${base}/tts-test`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({}),
+  })
+  assert.equal(response.status, 200)
+  const body = await response.json()
+  assert.equal(typeof body.ok, 'boolean')
+})

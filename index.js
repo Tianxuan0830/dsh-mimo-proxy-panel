@@ -25,6 +25,7 @@ import { connect } from 'node:net'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { createProxyServer } from './proxy.mjs'
+import { normalizeWave } from './audio.mjs'
 
 /** Route prefix claimed on the DSH Web server; the Client fetches it same-origin. */
 const ROUTE_PREFIX = '/mimo-proxy'
@@ -492,48 +493,6 @@ async function runTtsSmokeTest(base, panel) {
 /* ------------------------------------------------------------------ */
 
 /**
- * Validate a WAV the way the DSH Remote consumer does: canonical header,
- * consistent length, and a sample rate MiMo's ASR accepts.
- * @param audio - complete file bytes.
- * @returns `{ ok: true, seconds }` or `{ ok: false, message }`.
- */
-function validateWave(audio) {
-  if (audio.length < 44) return { ok: false, message: 'wave-too-short' }
-  const view = new DataView(audio.buffer, audio.byteOffset, audio.byteLength)
-  const tag = (offset) => String.fromCharCode(
-    view.getUint8(offset), view.getUint8(offset + 1), view.getUint8(offset + 2), view.getUint8(offset + 3))
-  if (tag(0) !== 'RIFF' || tag(8) !== 'WAVE') return { ok: false, message: 'wave-not-riff' }
-  let pos = 12
-  let fmt = null
-  let dataBytes = 0
-  while (pos + 8 <= audio.length) {
-    const id = tag(pos)
-    const size = view.getUint32(pos + 4, true)
-    const body = pos + 8
-    if (body + size > audio.length) return { ok: false, message: 'wave-truncated' }
-    if (id === 'fmt ') {
-      fmt = {
-        channels: view.getUint16(body + 2, true),
-        sampleRate: view.getUint32(body + 4, true),
-        bitsPerSample: view.getUint16(body + 14, true),
-      }
-    } else if (id === 'data') {
-      dataBytes = size
-    }
-    pos = body + size + (size % 2)
-  }
-  if (fmt === null) return { ok: false, message: 'wave-no-fmt' }
-  if (fmt.channels !== 1) return { ok: false, message: 'wave-not-mono' }
-  if (fmt.sampleRate !== 8000 && fmt.sampleRate !== 16000 && fmt.sampleRate !== 24000) {
-    return { ok: false, message: 'wave-bad-rate' }
-  }
-  const bytesPerFrame = fmt.channels * (fmt.bitsPerSample / 8)
-  if (bytesPerFrame === 0 || fmt.bitsPerSample % 8 !== 0) return { ok: false, message: 'wave-bad-fmt' }
-  if (dataBytes === 0 || dataBytes % bytesPerFrame !== 0) return { ok: false, message: 'wave-bad-data' }
-  return { ok: true, seconds: dataBytes / bytesPerFrame / fmt.sampleRate }
-}
-
-/**
  * Send one recording to the proxy's OpenAI-compatible transcription
  * endpoint; the embedded core wraps the MiMo ASR model.
  * @param base - proxy origin, e.g. `http://127.0.0.1:8787`.
@@ -598,11 +557,11 @@ function mimoProxyProvider() {
         throw new Error('MiMo proxy is not running — start it in Settings → MiMo proxy')
       }
       signal.throwIfAborted()
-      const wave = validateWave(input.audio)
+      const wave = normalizeWave(input.audio)
       if (!wave.ok) throw new Error(`Unsupported recording format (${wave.message})`)
       const panel = readPanelFile()
       const hint = typeof panel.asrPrompt === 'string' ? panel.asrPrompt : ''
-      const result = await transcribeAsr(target.base, input.audio, input.language, hint)
+      const result = await transcribeAsr(target.base, wave.audio, input.language, hint)
       signal.throwIfAborted()
       if (!result.ok) throw new Error(result.message || 'Transcription failed')
       return {
@@ -1004,7 +963,7 @@ export function apply(ctx) {
           sendJson(res, 400, { ok: false, message: 'bad-size' })
           return
         }
-        const wave = validateWave(bytes)
+        const wave = normalizeWave(bytes)
         if (!wave.ok) {
           sendJson(res, 400, { ok: false, message: wave.message })
           return
@@ -1013,13 +972,20 @@ export function apply(ctx) {
         const name = rawName.replace(/[^\w.\-一-鿿 ]+/g, '').slice(0, 120) || 'sample.wav'
         try {
           mkdirSync(DATA_DIR, { recursive: true })
-          writeFileSync(SAMPLE_FILE, bytes)
+          writeFileSync(SAMPLE_FILE, wave.audio)
         } catch (error) {
           sendJson(res, 500, { ok: false, message: 'sample-write-failed', error: error instanceof Error ? error.message : String(error) })
           return
         }
-        writePanelFile({ sampleName: name, sampleBytes: bytes.length })
-        sendJson(res, 200, { ok: true, bytes: bytes.length, seconds: wave.seconds, name })
+        writePanelFile({ sampleName: name, sampleBytes: wave.audio.length })
+        sendJson(res, 200, {
+          ok: true,
+          bytes: wave.audio.length,
+          seconds: wave.seconds,
+          name,
+          converted: wave.converted,
+          source: wave.source,
+        })
         return
       }
       if (req.method === 'DELETE' && action === 'voice-sample') {
@@ -1050,14 +1016,18 @@ export function apply(ctx) {
           sendJson(res, 400, { ok: false, message: 'bad-base64' })
           return
         }
-        const wave = validateWave(audio)
+        const wave = normalizeWave(audio)
         if (!wave.ok) {
           sendJson(res, 400, { ok: false, message: wave.message })
           return
         }
         const language = SPEECH_LANGUAGES.includes(String(body.language)) ? String(body.language) : 'auto'
         const prompt = typeof body.prompt === 'string' ? body.prompt.slice(0, 1000) : ''
-        const result = await transcribeAsr(target.base, audio, language, prompt)
+        const result = await transcribeAsr(target.base, wave.audio, language, prompt)
+        if (result.ok) {
+          result.seconds = wave.seconds
+          result.source = wave.source
+        }
         sendJson(res, result.ok ? 200 : (result.status === 409 ? 409 : 502), result)
         return
       }

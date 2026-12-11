@@ -1,9 +1,13 @@
 {
   "name": "@tianxuan/dsh-mimo-proxy-panel",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "type": "module",
   "license": "MIT",
   "publishConfig": { "access": "public" },
+  "scripts": {
+    "test": "node --test test/audio.test.mjs",
+    "test:e2e": "node test/e2e-ffmpeg.mjs"
+  },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/Tianxuan0830/dsh-mimo-proxy-panel.git"
@@ -35,7 +39,7 @@
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg"
   },
-  "files": ["index.js", "proxy.mjs", "client.js", "cordis.patch.yml", "locale/*.json", "docs", "icon.svg"],
+  "files": ["index.js", "audio.mjs", "proxy.mjs", "client.js", "cordis.patch.yml", "locale/*.json", "docs", "icon.svg"],
   "dsh": {
     "bundle": { "patch": "./cordis.patch.yml" },
     "client": {

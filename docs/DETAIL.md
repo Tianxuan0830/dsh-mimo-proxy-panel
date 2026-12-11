@@ -46,6 +46,14 @@ no separate checkout, process, or runtime.
   Harness speech service (when the voice input bundle is mounted), switches
   and persists the default recognizer, and runs an end-to-end transcription
   smoke test.
+- **Audio intake** — the voiceclone reference sample and the transcription
+  test accept any common audio file. The browser decodes the pick (Web Audio),
+  downmixes to mono, resamples to 16 kHz and uploads canonical 16-bit PCM
+  WAV; when it cannot decode the file, the Host-side normalizer reads any WAV
+  layout (PCM 8/16/24/32-bit, float 32/64, EXTENSIBLE, 1–32 channels,
+  1–384 kHz) and converts it instead. Audio that already conforms is passed
+  through untouched. Failure codes render as readable prose rather than raw
+  `wave-*` identifiers.
 
 ## Limitations
 

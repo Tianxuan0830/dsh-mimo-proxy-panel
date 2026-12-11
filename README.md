@@ -52,7 +52,7 @@
 | 模型 | 输入界面 | 说明 |
 |---|---|---|
 | `mimo-v2.5-tts` | **预置音色选择器** | 内置手册 9 项音色表，并与在线 `/v1/audio/voices` 合并，选项标注语言·性别 |
-| `mimo-v2.5-tts-voiceclone` | **参考音频上传区** | 上传/删除克隆参考 WAV（≤10 MB），试听测试会自动改用所存样本 |
+| `mimo-v2.5-tts-voiceclone` | **参考音频上传区** | 上传/删除克隆参考音频（WAV/MP3/M4A/OGG/FLAC，≤10 MB）；任意采样率与声道数都会自动转成 16 kHz 单声道，试听测试会自动改用所存样本 |
 | `mimo-v2.5-tts-voicedesign` | **音色描述文本域** | 填写自然语言音色描述，附「智能润色文本预览」开关 |
 
 三个模型共用：风格指令（`instructions`）、合成文本、语速（`speed`）、音频格式；每个模型配折叠的**「该模型的自定义方式」**使用说明（转录自 `mimo-openai-proxy` README 第 4 章）。
@@ -67,6 +67,16 @@
 
 **English:** The Host half registers `mimo-proxy-asr` into `ctx.speechToText`; the Voice input card lists the live provider roster, switches the persisted default provider, and runs an end-to-end transcription smoke test.
 
+### 6. 音频格式自动转换
+
+克隆参考音频与转写冒烟测试都不再要求特定的 WAV 规格：
+
+- **浏览器侧**：选中的文件先由 Web Audio `decodeAudioData` 解码，再经 `OfflineAudioContext` 降混为单声道、重采样到 16 kHz，编码成标准 16-bit PCM WAV 后上传。WAV / MP3 / M4A / AAC / OGG / FLAC / WebM 都能直接选用。
+- **Host 侧兜底**（`audio.mjs`）：浏览器无法解码时上传原始字节，Host 会解析任意 WAV（PCM 8/16/24/32 位、float 32/64 位、`WAVE_FORMAT_EXTENSIBLE`、1–32 声道、1–384 kHz），降混 + 面积滤波重采样到 16 kHz 单声道再用；已经合规的录音原样透传，不做二次编码。
+- **失败时**：错误码（`wave-*`）在面板上显示为可读的中英文说明，例如「WAV 采样率超出 1–384 kHz」，不再是裸码。
+
+**English:** Reference audio and the transcription sample accept any common audio file. The browser decodes it (Web Audio), downmixes to mono, resamples to 16 kHz and uploads canonical PCM WAV; when the browser cannot decode it, the Host-side `audio.mjs` parses any WAV layout and normalizes it instead. Already-conforming recordings pass through untouched, and failure codes render as readable prose.
+
 ---
 
 ## 架构
@@ -77,6 +87,7 @@
    ▼
 DSH Web 服务器 ──► 本插件 Host 半（index.js）
    │                    ├─ 读写数据目录 ~/.dsh-mimo-proxy（.env / panel.json）
+   │                    ├─ 音频归一化（audio.mjs → 16 kHz 单声道 PCM）
    │                    ├─ 内嵌代理核心（proxy.mjs → 127.0.0.1:8787）
    │                    └─ ctx.speechToText.register('mimo-proxy-asr')
    ▼

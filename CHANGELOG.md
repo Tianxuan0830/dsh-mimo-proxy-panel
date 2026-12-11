@@ -5,6 +5,30 @@
 
 All notable changes are documented here. Chinese is the primary language; each entry carries an English summary.
 
+## [1.2.0] - 2026-12-11
+
+任意音频都能直接用作克隆参考音频与转写样本，不再因采样率/声道被拒。
+Any audio now works as a cloning reference and a transcription sample — sample rate and channel count no longer matter.
+
+### 新增 / Added
+
+- **音频自动归一化（浏览器侧）**：面板选中的文件先用 Web Audio `decodeAudioData` 解码、再由 `OfflineAudioContext` 降混为单声道并重采样到 16 kHz、编码成标准 16-bit PCM WAV 后才上传。因此 WAV / MP3 / M4A / AAC / OGG / FLAC / WebM 均可直接选用，参考音频与 ASR 冒烟测试两条链路共用同一套预处理；浏览器不支持解码时回退原始字节，交由 Host 给出可读原因。
+  - *Picked files are decoded by Web Audio, downmixed to mono, resampled to 16 kHz and encoded as canonical 16-bit PCM WAV in the browser before upload; WAV/MP3/M4A/AAC/OGG/FLAC/WebM all work, with a raw-byte fallback when decoding is unsupported.*
+- **Host 侧 WAV 兜底归一化（`audio.mjs`）**：新增纯函数模块，解析任意 WAV（PCM 8/16/24/32 位、IEEE float 32/64 位、`WAVE_FORMAT_EXTENSIBLE`、任意声道数 1–32、1–384 kHz），降混 + 面积滤波重采样到 16 kHz 单声道后转发；已经合规的录音原样透传，不做二次编码。`voice-sample`、`asr-test` 与 DSH 语音输入 provider 三条链路统一走它。
+  - *New pure-function `audio.mjs` decodes any WAV (PCM 8/16/24/32-bit, float 32/64, EXTENSIBLE, 1–32 channels, 1–384 kHz), downmixes and resamples to 16 kHz mono; already-conforming audio passes through untouched. Used by `voice-sample`, `asr-test` and the speech provider.*
+
+### 变更 / Changed
+
+- **错误码中文化**：`wave-bad-rate`、`wave-not-riff` 之类的内部码在面板上显示为可读的中英文说明（「WAV 采样率超出 1–384 kHz」「Host 无法把这个文件当作 WAV 读取」等）；上游返回的自由文本错误原样显示，不再统一折叠成「意外的响应」。
+  - *Internal codes such as `wave-bad-rate` now render as readable prose; free-form upstream errors are shown verbatim.*
+- **上传提示与文案**：按钮改为「上传音频 / 选择录音」，参考音频上限提示统一为 10 MB，保存成功后显示「已从 44100 Hz / 2 声道转换为 16 kHz 单声道」这类转换说明；克隆参考音频的使用说明同步更新为支持的格式列表。
+  - *Upload buttons, the 10 MB hint, a post-save conversion note, and the cloning guide now reflect the wider format support.*
+
+### 新增测试 / Tests
+
+- `test/audio.test.mjs`：覆盖 44.1/48 kHz、8 kHz 上采样、24-bit、float32、EXTENSIBLE、多声道、已合规透传、损坏文件错误码与幂等性（9 项）。
+- `test/e2e-ffmpeg.mjs`：用 ffmpeg 生成真实编码文件、ffprobe 复核归一化结果（`npm run test:e2e`）。
+
 ## [1.1.0] - 2026-12-10
 
 一键安装即用：代理内嵌进插件，彻底摆脱外部部署。
