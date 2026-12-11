@@ -20,6 +20,8 @@ Custom voices now bind any OpenAI-compatible TTS service: name + model + endpoin
   - *The library card's create/edit form now covers name, model (required), endpoint (empty = default MiMo upstream), key (password, empty = proxy default), upstream voice, extra-parameter JSON and a note; rows show the binding summary with rename/edit/delete/audition and the copyable call example, validated locally first.*
 - **TTS 测试与音色下拉**：音色选择器合并映射条目并显示「名称 · 映射」，选中时提示请求会按绑定模型转发、模型选择器仅作参考；测试仍发送面板当前 `voice` 值，Host 组装请求并由代理按条目转发。`GET /mimo-proxy/config` 的 `customVoices` 增加 `model` 与 `note`，`GET /v1/audio/voices` 的 `custom` 条目带上 `model` 与 `note`。
   - *The voice picker merges mapping entries as "name · Mapping" with a per-entry forwarding hint; `customVoices` gained `model`/`note`, and `/v1/audio/voices` tags custom entries with them too.*
+- **TTS 测试区一键存为命名音色**：「TTS 模型输入」区新增「保存为命名音色」入口——voiceclone 模型把当前已存的克隆参考音频（连同可选的风格指令）存为 `kind=clone` 条目，voicedesign 模型把音色描述存为 `kind=design` 条目；内联名称输入 + 确认/取消，名称复用既有规则（1–40 字符、不与预置重名），没有样本或描述为空时本地给出可读提示、不发请求，成功后音色库列表与 TTS 音色下拉同步刷新。音色库卡片同时恢复克隆/设计创建入口（类型选择切换表单），clone/design 条目的改名、删除、试听与调用示例保持完整。
+  - *The TTS inputs gained a **Save as named voice** entry: voiceclone stores the current sample (plus optional style instructions) as a `kind=clone` row, voicedesign stores the description as `kind=design`, with an inline name, local refusal when the sample or description is missing, and an immediate library/picker refresh; the library card restores its clone/design create paths while keeping rename/delete/audition/call example for those rows.*
 
 ### 变更 / Changed
 

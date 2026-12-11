@@ -39,7 +39,11 @@ no separate checkout, process, or runtime.
   `no-sample`, rendered as readable prose. Uploading or deleting the sample
   clears the held source.
 - **Voice library** — binds an arbitrary OpenAI-compatible TTS service
-  to a call name after the configuration card: the entry stores the model
+  to a call name after the configuration card. Its kind switch creates
+  mapping entries as well as the v1.4.0 paths — a clone row from an
+  uploaded sample, a design row from a description — and while mapping
+  rows edit through the form, clone/design rows keep the inline rename,
+  delete, audition and call example. The entry stores the model
   (required), the endpoint base URL (empty = the default MiMo upstream,
   http/https only), the service key (empty = the proxy's default key), the
   upstream `voice` value (empty keeps the caller's own), an optional JSON
@@ -78,7 +82,14 @@ no separate checkout, process, or runtime.
     with its smart text-preview toggle — followed by shared style
     instructions, synthesis text, speed and audio format. Each model
     carries a collapsed **How this model is customized** guide transcribed
-    from the proxy manual's chapter 4.
+    from the proxy manual's chapter 4. Under `-voiceclone` /
+    `-voicedesign` a **Save as named voice** entry takes the current
+    stored sample (with the optional style instructions) or the
+    description plus an inline name and stores them as a library row
+    (`kind=clone` / `kind=design`); a missing sample or empty
+    description is refused locally with readable prose before any
+    request, and a successful save refreshes the voice picker and the
+    library card.
 - **Voice input** — registers the `mimo-proxy-asr` recognizer into the
   Harness speech service (when the voice input bundle is mounted), switches
   and persists the default recognizer, and runs an end-to-end transcription

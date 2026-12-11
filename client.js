@@ -249,6 +249,11 @@ window.__ModuleLoader__.load({
       libraryInvalidUrl: 'The endpoint must be an http(s) URL, or be left empty.',
       libraryInvalidJson: 'Extra parameters must be a JSON object.',
       libraryTooLarge: 'The audio must be 10 MB or smaller.',
+      saveVoiceLabel: 'Save as named voice',
+      saveVoiceSaved: 'Voice “{name}” saved to the library.',
+      saveVoiceFailed: 'Saving the voice failed: {code}',
+      saveVoiceNoSample: 'Upload a cloning reference sample first.',
+      saveVoiceNoDescription: 'Write the voice description first.',
       'codeVoice-name-taken': 'that voice name is already taken',
       'codeVoice-name-reserved': 'that name belongs to a preset voice',
       'codeVoice-invalid-name': 'the voice name must be 1–40 characters',
@@ -463,6 +468,11 @@ window.__ModuleLoader__.load({
       libraryInvalidUrl: '接口地址必须是 http(s) 地址，或留空。',
       libraryInvalidJson: '额外参数必须是 JSON 对象。',
       libraryTooLarge: '音频不能超过 10 MB。',
+      saveVoiceLabel: '保存为命名音色',
+      saveVoiceSaved: '音色「{name}」已保存到音色库。',
+      saveVoiceFailed: '保存音色失败：{code}',
+      saveVoiceNoSample: '请先上传克隆参考音频。',
+      saveVoiceNoDescription: '请先填写音色描述。',
       'codeVoice-name-taken': '这个音色名称已被占用',
       'codeVoice-name-reserved': '这个名称属于预置音色',
       'codeVoice-invalid-name': '音色名称必须为 1–40 个字符',
@@ -926,10 +936,11 @@ window.__ModuleLoader__.load({
      *   the state card after a save that may have restarted the proxy, plus
      *   `onDraftChange` which hands the visible TTS values to the page so the
      *   Test TTS button can test unsaved edits, and `refreshKey` which the
-     *   voice library bumps to refresh its custom-voice list.
+     *   voice library bumps to refresh its custom-voice list, plus
+     *   `onChanged` which reports a voice saved from the TTS inputs.
      * @returns the card element, or null while the form has not loaded.
      */
-    function ConfigCard({ t, onSaved, onDraftChange, refreshKey }) {
+    function ConfigCard({ t, onSaved, onDraftChange, refreshKey, onChanged }) {
       const [draft, setDraft] = useState(null);
       const [voices, setVoices] = useState([]);
       const [customVoices, setCustomVoices] = useState([]);
@@ -937,6 +948,13 @@ window.__ModuleLoader__.load({
       const [busy, setBusy] = useState(false);
       const [notice, setNotice] = useState(null);
       const [revealKey, setRevealKey] = useState(false);
+      // "Save as named voice": an inline name row under the TTS inputs that
+      // stores the current voiceclone sample or voicedesign description as
+      // a library entry the proxy can then be called with by name.
+      const [saveVoiceOpen, setSaveVoiceOpen] = useState(false);
+      const [saveVoiceName, setSaveVoiceName] = useState('');
+      const [saveVoiceBusy, setSaveVoiceBusy] = useState(false);
+      const [saveVoiceNotice, setSaveVoiceNotice] = useState(null);
 
       const load = useCallback(async () => {
         try {
@@ -1024,6 +1042,76 @@ window.__ModuleLoader__.load({
           setBusy(false);
         }
       }, [draft, t, load, onSaved]);
+
+      /**
+       * Store the current model-specific setup as a named library voice: the
+       * stored cloning sample (plus the optional style instructions) for
+       * `-voiceclone`, or the description text for `-voicedesign`. The name
+       * rules match every other voice name, and a missing sample or
+       * description is refused locally before any request is sent.
+       */
+      const saveAsVoice = useCallback(async () => {
+        const trimmed = saveVoiceName.trim();
+        if (trimmed.length < 1 || trimmed.length > 40) {
+          setSaveVoiceNotice({ ok: false, text: t('libraryInvalidName') });
+          return;
+        }
+        if (PRESET_VOICES.some((item) => item.id.toLowerCase() === trimmed.toLowerCase())) {
+          setSaveVoiceNotice({ ok: false, text: t('codeVoice-name-reserved') });
+          return;
+        }
+        setSaveVoiceBusy(true);
+        setSaveVoiceNotice(null);
+        try {
+          const model = TTS_MODEL_IDS.includes(draft?.panel?.ttsModel) ? draft.panel.ttsModel : 'mimo-v2.5-tts';
+          let payload;
+          if (model === 'mimo-v2.5-tts-voiceclone') {
+            const sample = await fetch(`${ROUTE}/voice-sample-audio`, { cache: 'no-store' });
+            const sampleBody = await sample.json().catch(() => null);
+            if (sampleBody === null || sampleBody.ok !== true || typeof sampleBody.dataUrl !== 'string') {
+              setSaveVoiceNotice({ ok: false, text: t('saveVoiceNoSample') });
+              return;
+            }
+            const comma = sampleBody.dataUrl.indexOf(',');
+            payload = {
+              kind: 'clone',
+              name: trimmed,
+              audioBase64: comma === -1 ? '' : sampleBody.dataUrl.slice(comma + 1),
+              description: String(draft?.panel?.instructions ?? '').trim(),
+            };
+          } else if (model === 'mimo-v2.5-tts-voicedesign') {
+            const description = String(draft?.panel?.voiceDesignPrompt ?? '').trim();
+            if (description === '') {
+              setSaveVoiceNotice({ ok: false, text: t('saveVoiceNoDescription') });
+              return;
+            }
+            payload = { kind: 'design', name: trimmed, description };
+          } else {
+            // Preset-voice synthesis has nothing model-specific to store.
+            return;
+          }
+          const response = await fetch(`${ROUTE}/voices`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(payload),
+          });
+          const body = await response.json().catch(() => null);
+          if (body === null) throw new Error(`HTTP ${response.status}`);
+          if (body.ok !== true) {
+            setSaveVoiceNotice({ ok: false, text: fill(t('saveVoiceFailed'), { code: describeCode(t, body.message) }) });
+            return;
+          }
+          setSaveVoiceNotice({ ok: true, text: fill(t('saveVoiceSaved'), { name: trimmed }) });
+          setSaveVoiceName('');
+          setSaveVoiceOpen(false);
+          // The picker and the library card both need the new entry.
+          if (onChanged !== undefined) onChanged();
+        } catch (error) {
+          setSaveVoiceNotice({ ok: false, text: fill(t('saveVoiceFailed'), { code: error instanceof Error ? error.message : String(error) }) });
+        } finally {
+          setSaveVoiceBusy(false);
+        }
+      }, [saveVoiceName, draft, t, onChanged]);
 
       if (draft === null && loadError === null) return null;
 
@@ -1176,6 +1264,49 @@ window.__ModuleLoader__.load({
               onChange: (event) => setPanel('speed', event.target.value),
             })),
           h(ModelGuide, { t, model: TTS_MODEL_IDS.includes(panel.ttsModel) ? panel.ttsModel : TTS_MODEL_IDS[0] }),
+          // Store the model-specific setup (sample or description) as a
+          // named voice without leaving this card — the user's request that
+          // started the whole voice library.
+          isClone || isDesign
+            ? h('div', { className: 'mpp-field mpp-wide' },
+                h('span', { className: 'mpp-blockLabel' }, t('saveVoiceLabel')),
+                saveVoiceOpen
+                  ? h('div', { className: 'mpp-keyRow' },
+                      h('input', {
+                        className: 'mpp-input',
+                        type: 'text',
+                        value: saveVoiceName,
+                        maxLength: 40,
+                        spellCheck: false,
+                        placeholder: t('libraryNameHint'),
+                        disabled: saveVoiceBusy,
+                        onChange: (event) => setSaveVoiceName(event.target.value),
+                      }),
+                      h('button', {
+                        type: 'button',
+                        className: 'mpp-btn mppPrimary',
+                        disabled: saveVoiceBusy,
+                        onClick: () => { void saveAsVoice(); },
+                      }, saveVoiceBusy ? t('busySave') : t('save')),
+                      h('button', {
+                        type: 'button',
+                        className: 'mpp-btn mppSecondary',
+                        disabled: saveVoiceBusy,
+                        onClick: () => { setSaveVoiceOpen(false); setSaveVoiceName(''); setSaveVoiceNotice(null); },
+                      }, t('libraryCancel')))
+                  : h('div', { className: 'mpp-actions' },
+                      h('button', {
+                        type: 'button',
+                        className: 'mpp-btn mppSecondary',
+                        onClick: () => { setSaveVoiceOpen(true); setSaveVoiceNotice(null); },
+                      }, t('saveVoiceLabel'))),
+                saveVoiceNotice === null
+                  ? null
+                  : h('p', {
+                      className: `mpp-note ${saveVoiceNotice.ok ? 'mppOk' : 'mppErr'}`,
+                      role: saveVoiceNotice.ok ? 'status' : 'alert',
+                    }, saveVoiceNotice.text))
+            : null,
           !isClone && !isDesign && voices.length === 0 ? h('p', { className: 'mpp-note mppWarn mpp-wide' }, t('voicesOffline')) : null,
         ),
         h('div', { className: 'mpp-saveRow' },
@@ -1203,12 +1334,14 @@ window.__ModuleLoader__.load({
      *   tells the page the library changed.
      * @returns the card element.
      */
-    function VoiceLibraryCard({ t, onChanged }) {
+    function VoiceLibraryCard({ t, onChanged, refreshKey }) {
       const [voices, setVoices] = useState([]);
       const [loadError, setLoadError] = useState(null);
       const [busy, setBusy] = useState(null);
       const [notice, setNotice] = useState(null);
-      // The shared create/edit form: the call name plus the mapping fields.
+      // The shared create/edit form: the call name plus the mapping fields,
+      // with a kind switch that also covers the clone/design create paths.
+      const [createKind, setCreateKind] = useState('mapped');
       const [name, setName] = useState('');
       const [model, setModel] = useState('');
       const [baseUrl, setBaseUrl] = useState('');
@@ -1216,6 +1349,8 @@ window.__ModuleLoader__.load({
       const [upstreamVoice, setUpstreamVoice] = useState('');
       const [extraParams, setExtraParams] = useState('');
       const [note, setNote] = useState('');
+      const [file, setFile] = useState(null);
+      const [description, setDescription] = useState('');
       // Non-null while the form edits that row instead of creating a new one.
       const [formEditId, setFormEditId] = useState(null);
       // Per-row state: inline rename, the held audition source.
@@ -1223,6 +1358,7 @@ window.__ModuleLoader__.load({
       const [editName, setEditName] = useState('');
       const [playId, setPlayId] = useState(null);
       const [playUrl, setPlayUrl] = useState(null);
+      const fileInput = React.useRef(null);
 
       const load = useCallback(async () => {
         try {
@@ -1237,6 +1373,13 @@ window.__ModuleLoader__.load({
       }, []);
       useEffect(() => { void load(); }, [load]);
 
+      // A change reported from elsewhere (the TTS card's save-as entry)
+      // bumps the page epoch; follow it so this list stays current.
+      useEffect(() => {
+        if (refreshKey === undefined || refreshKey === 0) return;
+        void load();
+      }, [refreshKey, load]);
+
       /** Clear every form field and leave edit mode. */
       const resetForm = useCallback(() => {
         setName('');
@@ -1246,36 +1389,48 @@ window.__ModuleLoader__.load({
         setUpstreamVoice('');
         setExtraParams('');
         setNote('');
+        setFile(null);
+        setDescription('');
         setFormEditId(null);
       }, []);
 
       /**
-       * Local guards shared by create and edit: the name rules, the
-       * required model (creating, or editing a mapping entry), the
-       * http(s)-only endpoint and the JSON-object extra parameters.
+       * Local guards shared by create and edit: the name rules first, then
+       * the mapping checks (required model, http(s)-only endpoint,
+       * JSON-object extra parameters) for mapping rows and edits, or the
+       * v1.4.0 requirements of the clone/design create paths.
        * @param editing - the row being edited, or null while creating.
+       * @param creatingKind - the kind selector while creating.
        * @returns the error text, or null when the form may be sent.
        */
-      const validateForm = useCallback((editing) => {
+      const validateForm = useCallback((editing, creatingKind) => {
         const trimmed = name.trim();
         if (trimmed.length < 1 || trimmed.length > 40) return t('libraryInvalidName');
         if (PRESET_VOICES.some((item) => item.id.toLowerCase() === trimmed.toLowerCase())) return t('codeVoice-name-reserved');
-        const modelRequired = editing === null || editing.kind === 'mapped';
-        if (modelRequired && model.trim() === '') return t('libraryInvalidModel');
-        const url = baseUrl.trim();
-        if (url !== '' && !/^https?:\/\/\S+$/i.test(url)) return t('libraryInvalidUrl');
-        const raw = extraParams.trim();
-        if (raw !== '') {
-          let parsed;
-          try {
-            parsed = JSON.parse(raw);
-          } catch {
-            return t('libraryInvalidJson');
+        const mapping = editing !== null || creatingKind === 'mapped';
+        if (mapping) {
+          if (model.trim() === '') return t('libraryInvalidModel');
+          const url = baseUrl.trim();
+          if (url !== '' && !/^https?:\/\/\S+$/i.test(url)) return t('libraryInvalidUrl');
+          const raw = extraParams.trim();
+          if (raw !== '') {
+            let parsed;
+            try {
+              parsed = JSON.parse(raw);
+            } catch {
+              return t('libraryInvalidJson');
+            }
+            if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return t('libraryInvalidJson');
           }
-          if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return t('libraryInvalidJson');
+          return null;
         }
+        if (creatingKind === 'clone') {
+          if (file === null) return t('libraryMissingFile');
+          return null;
+        }
+        if (description.trim() === '') return t('codeVoice-description-missing');
         return null;
-      }, [name, model, baseUrl, extraParams, t]);
+      }, [name, model, baseUrl, extraParams, file, description, t]);
 
       /** The mapping fields as one POST/PUT body. */
       const mappingPayload = useCallback(() => {
@@ -1291,9 +1446,13 @@ window.__ModuleLoader__.load({
         };
       }, [name, model, baseUrl, apiKey, upstreamVoice, extraParams, note]);
 
-      /** Local guards first, then POST the new mapping voice to the Host. */
+      /**
+       * Local guards first, then POST the new voice: the clone and design
+       * paths keep their v1.4.0 payloads, the mapping path sends the
+       * binding fields.
+       */
       const create = useCallback(async () => {
-        const invalid = validateForm(null);
+        const invalid = validateForm(null, createKind);
         if (invalid !== null) {
           setNotice({ ok: false, text: invalid });
           return;
@@ -1301,10 +1460,34 @@ window.__ModuleLoader__.load({
         setBusy('create');
         setNotice(null);
         try {
+          let payload;
+          if (createKind === 'clone') {
+            if (file.size > 10 * 1024 * 1024) {
+              setNotice({ ok: false, text: t('libraryTooLarge') });
+              return;
+            }
+            const { bytes } = await prepareAudio(file);
+            // A compressed pick can grow past the cap once decoded to PCM.
+            if (bytes.length > 10 * 1024 * 1024) {
+              setNotice({ ok: false, text: t('libraryTooLarge') });
+              return;
+            }
+            payload = {
+              kind: 'clone',
+              name: name.trim(),
+              audioBase64: toBase64(bytes),
+              sampleName: file.name,
+              description: description.trim(),
+            };
+          } else if (createKind === 'design') {
+            payload = { kind: 'design', name: name.trim(), description: description.trim() };
+          } else {
+            payload = { kind: 'mapped', ...mappingPayload() };
+          }
           const response = await fetch(`${ROUTE}/voices`, {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ kind: 'mapped', ...mappingPayload() }),
+            body: JSON.stringify(payload),
           });
           const body = await response.json().catch(() => null);
           if (body === null) throw new Error(`HTTP ${response.status}`);
@@ -1320,8 +1503,9 @@ window.__ModuleLoader__.load({
           setNotice({ ok: false, text: fill(t('libraryCreateFailed'), { code: error instanceof Error ? error.message : String(error) }) });
         } finally {
           setBusy(null);
+          if (fileInput.current !== null) fileInput.current.value = '';
         }
-      }, [validateForm, mappingPayload, resetForm, t, load, onChanged]);
+      }, [createKind, validateForm, name, file, description, mappingPayload, resetForm, t, load, onChanged]);
 
       /** PUT the edited mapping back; a name-only legacy row keeps its kind. */
       const update = useCallback(async (voice) => {
@@ -1474,6 +1658,13 @@ window.__ModuleLoader__.load({
 
       const kindLabel = (value) => (value === 'design' ? t('kindDesign') : value === 'mapped' ? t('kindMapped') : t('kindClone'));
 
+      // Which create-path fields the form shows: mapping rows carry the
+      // binding, clone adds the sample pick, design the description;
+      // edits are always mapping rows (clone/design rows rename inline).
+      const showMapping = formEditId !== null || createKind === 'mapped';
+      const showFile = formEditId === null && createKind === 'clone';
+      const showDesc = formEditId === null && createKind !== 'mapped';
+
       /** One row's summary: mapping fields first, legacy sample/description after. */
       const metaText = (voice) => {
         if (voice.kind === 'mapped' || String(voice.model ?? '') !== '') {
@@ -1497,6 +1688,20 @@ window.__ModuleLoader__.load({
           ? null
           : h('p', { className: 'mpp-note mppWarn' }, `${t('libraryEdit')} — ${name}`),
         h('div', { className: 'mpp-grid' },
+          // The kind switch only exists while creating: edits are always
+          // mapping rows, and clone/design rows are renamed inline.
+          formEditId === null
+            ? h(Field, { label: t('libraryKind') },
+                h('select', {
+                  className: 'mpp-select',
+                  value: createKind,
+                  disabled: formBusy,
+                  onChange: (event) => setCreateKind(event.target.value),
+                },
+                h('option', { value: 'mapped' }, t('kindMapped')),
+                h('option', { value: 'clone' }, t('kindClone')),
+                h('option', { value: 'design' }, t('kindDesign'))))
+            : null,
           h(Field, { label: t('libraryName') },
             h('input', {
               className: 'mpp-input',
@@ -1508,7 +1713,7 @@ window.__ModuleLoader__.load({
               disabled: formBusy,
               onChange: (event) => setName(event.target.value),
             })),
-          h(Field, { label: `${t('libraryModel')} *` },
+          showMapping ? h(Field, { label: `${t('libraryModel')} *` },
             h('input', {
               className: 'mpp-input',
               type: 'text',
@@ -1517,8 +1722,8 @@ window.__ModuleLoader__.load({
               placeholder: t('libraryModelHint'),
               disabled: formBusy,
               onChange: (event) => setModel(event.target.value),
-            })),
-          h(Field, { label: t('libraryBaseUrl') },
+            })) : null,
+          showMapping ? h(Field, { label: t('libraryBaseUrl') },
             h('input', {
               className: 'mpp-input',
               type: 'url',
@@ -1527,8 +1732,8 @@ window.__ModuleLoader__.load({
               placeholder: t('libraryBaseUrlHint'),
               disabled: formBusy,
               onChange: (event) => setBaseUrl(event.target.value),
-            })),
-          h(Field, { label: t('libraryApiKey') },
+            })) : null,
+          showMapping ? h(Field, { label: t('libraryApiKey') },
             h('input', {
               className: 'mpp-input',
               type: 'password',
@@ -1538,8 +1743,8 @@ window.__ModuleLoader__.load({
               placeholder: t('libraryApiKeyHint'),
               disabled: formBusy,
               onChange: (event) => setApiKey(event.target.value),
-            })),
-          h(Field, { label: t('libraryVoiceParam') },
+            })) : null,
+          showMapping ? h(Field, { label: t('libraryVoiceParam') },
             h('input', {
               className: 'mpp-input',
               type: 'text',
@@ -1548,8 +1753,8 @@ window.__ModuleLoader__.load({
               placeholder: t('libraryVoiceParamHint'),
               disabled: formBusy,
               onChange: (event) => setUpstreamVoice(event.target.value),
-            })),
-          h(Field, { label: t('libraryNote') },
+            })) : null,
+          showMapping ? h(Field, { label: t('libraryNote') },
             h('input', {
               className: 'mpp-input',
               type: 'text',
@@ -1557,8 +1762,8 @@ window.__ModuleLoader__.load({
               placeholder: t('libraryNoteHint'),
               disabled: formBusy,
               onChange: (event) => setNote(event.target.value),
-            })),
-          h(Field, { label: t('libraryExtraParams'), wide: true },
+            })) : null,
+          showMapping ? h(Field, { label: t('libraryExtraParams'), wide: true },
             h('textarea', {
               className: 'mpp-textarea',
               rows: 2,
@@ -1567,7 +1772,40 @@ window.__ModuleLoader__.load({
               placeholder: t('libraryExtraParamsHint'),
               disabled: formBusy,
               onChange: (event) => setExtraParams(event.target.value),
-            })),
+            })) : null,
+          // The clone create path keeps the v1.4.0 sample pick (outside a
+          // <label>: a button inside would trigger the hidden input twice).
+          showFile
+            ? h('div', { className: 'mpp-field mpp-wide' },
+                h('span', { className: 'mpp-blockLabel' }, t('voiceCloneTitle')),
+                h('div', { className: 'mpp-actions' },
+                  h('input', {
+                    ref: fileInput,
+                    type: 'file',
+                    accept: '.wav,.mp3,.m4a,.mp4,.aac,.ogg,.oga,.flac,.webm,audio/*',
+                    style: { display: 'none' },
+                    disabled: formBusy,
+                    onChange: (event) => setFile(event.target.files?.[0] ?? null),
+                  }),
+                  h('button', {
+                    type: 'button',
+                    className: 'mpp-btn mppSecondary',
+                    disabled: formBusy,
+                    onClick: () => fileInput.current?.click(),
+                  }, t('chooseRecording')),
+                  file === null ? null : h('span', { className: 'mpp-note' }, file.name)))
+            : null,
+          showDesc
+            ? h(Field, { label: t('libraryDescription'), wide: true },
+                h('textarea', {
+                  className: 'mpp-textarea',
+                  rows: 2,
+                  value: description,
+                  placeholder: t('libraryDescriptionHint'),
+                  disabled: formBusy,
+                  onChange: (event) => setDescription(event.target.value),
+                }))
+            : null,
           h('div', { className: 'mpp-actions mpp-wide' },
             h('button', {
               type: 'button',
@@ -1624,12 +1862,16 @@ window.__ModuleLoader__.load({
                     disabled: busy !== null,
                     onClick: () => { setEditId(voice.id); setEditName(voice.name); setNotice(null); },
                   }, t('libraryRename')),
-              h('button', {
-                type: 'button',
-                className: 'mpp-btn mppSecondary',
-                disabled: busy !== null,
-                onClick: () => startEdit(voice),
-              }, t('libraryEdit')),
+              // Binding edits apply to mapping rows; clone/design rows
+              // keep the v1.4.0 inline rename, delete and audition only.
+              voice.kind === 'mapped' || String(voice.model ?? '') !== ''
+                ? h('button', {
+                    type: 'button',
+                    className: 'mpp-btn mppSecondary',
+                    disabled: busy !== null,
+                    onClick: () => startEdit(voice),
+                  }, t('libraryEdit'))
+                : null,
               voice.kind === 'clone'
                 ? h('button', {
                     type: 'button',
@@ -2045,8 +2287,8 @@ window.__ModuleLoader__.load({
         }),
         tts?.ok === true && ttsUrl !== null ? h('p', { className: 'mpp-empty' }, t('ttsPlayHint')) : null,
         tts?.audioOmitted === true ? h('p', { className: 'mpp-note mppWarn' }, t('ttsAudioOmitted')) : null,
-        h(ConfigCard, { t, onSaved: load, onDraftChange: setPanelDraft, refreshKey: libraryEpoch }),
-        h(VoiceLibraryCard, { t, onChanged: handleLibraryChanged }),
+        h(ConfigCard, { t, onSaved: load, onDraftChange: setPanelDraft, refreshKey: libraryEpoch, onChanged: handleLibraryChanged }),
+        h(VoiceLibraryCard, { t, onChanged: handleLibraryChanged, refreshKey: libraryEpoch }),
         h(VoiceInputCard, { t }));
     }
 

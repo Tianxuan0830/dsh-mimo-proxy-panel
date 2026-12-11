@@ -763,7 +763,12 @@ async function handleSpeech(cfg, req, res, readVoices) {
   const messages = buildTtsMessages(model, {
     input,
     voice: body.voice,
-    instructions: body.instructions || body.prompt || body.style,
+    // A library clone voice stores the style instructions that were saved
+    // with its sample; they apply when the caller brings none of their own.
+    instructions: body.instructions || body.prompt || body.style
+      || (library && library.kind === 'clone' && typeof library.description === 'string' && library.description !== ''
+        ? library.description
+        : ''),
     speed: body.speed,
     optimizeTextPreview,
     voiceDescription,

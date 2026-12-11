@@ -58,6 +58,8 @@
 
 三个模型共用：风格指令（`instructions`）、合成文本、语速（`speed`）、音频格式；每个模型配折叠的**「该模型的自定义方式」**使用说明（转录自 `mimo-openai-proxy` README 第 4 章）。
 
+**保存为命名音色**：voiceclone / voicedesign 模式下，输入区下方提供「保存为命名音色」入口——把当前已存的克隆参考音频（连同可选的风格指令）或音色描述，连同一个名称（1–40 字符、不与预置重名）存进音色库；之后任何客户端都能用 `voice=名称` 调用。没有参考音频或描述为空时会给出可读提示且不发请求，保存成功后音色库列表与 TTS 音色下拉同步刷新。
+
 **TTS 测试与试听**：状态卡的「测试 TTS」直接使用配置卡里当前可见的值（**无需先保存**），Host 保留合成出的音频（≤8 MiB）并在结果下方渲染播放器，可直接试听、反复播放；超过上限时提示「音频过大，未返回试听」，失败时显示上游返回的错误详情。参考音频区的「试听」按钮则按需取回已存 WAV 播放，上传或删除后自动失效。
 
 **English:** The TTS test uses the config card's visible values (no Save needed), keeps the synthesized audio and renders a native player under the result for instant playback; oversized audio is reported instead, and failures carry the upstream's error detail. The reference-sample block's Play button fetches the stored WAV on demand.
@@ -69,7 +71,7 @@
 把**任意 OpenAI 兼容 TTS 服务**绑定成一个可直呼的音色名——每个条目记录【模型名 + 接口地址 + 密钥 + 上游 voice 参数 + 额外参数 + 备注】，用 `voice=名称` 调用时代理按条目路由转发：
 
 - **绑定字段**：调用名称（1–40 字符，不与预置音色重名）、模型名（必填，任意上游模型 id）、接口地址（留空 = 默认 MiMo 上游，必须是 http/https）、密钥（留空 = 代理默认 Key，密码型输入）、上游 voice 参数（留空调用方的原值保留）、额外参数（合法 JSON 对象，合并进上游请求体）、备注；
-- **管理**：列表每行显示名称、类型标记（克隆/设计/映射）、模型、接口地址、上游 voice 与备注，支持内联重命名、表单编辑、删除，克隆音色（v1.4.0 条目）仍可一键试听；
+- **管理**：创建区的类型选择可在**映射/克隆/设计**之间切换——映射填绑定字段，克隆上传样本、设计填写描述（沿用 v1.4.0 表单）；列表每行显示名称、类型标记（克隆/设计/映射）、模型、接口地址、上游 voice 与备注，支持内联重命名、表单编辑（映射）、删除，克隆音色仍可一键试听；
 - **调用示例**：每行展开显示 `call.url` 与请求体 JSON，点「复制」即得可直接粘贴的调用样例；用 `POST /v1/audio/speech`（`voice` = 音色名称）调用；
 - **按条目转发**：命中映射条目时，代理把请求体转发到 `条目 baseUrl || 默认上游` 的 `/v1/audio/speech`（地址填 `https://host` 或 `https://host/v1` 均可，自动补齐 `/v1`）——`model` 以条目为准、`voice` 条目非空时覆盖、`extraParams` 合并其下，`Authorization` 用 `Bearer (条目 Key || 默认 Key)`；音频响应连同 content-type 原样返回；
 - **兼容旧条目**：v1.4.0 的克隆/设计音色与 `voices/<id>.wav` 样本原样保留，按名称调用仍自动切换 MiMo voiceclone/voicedesign；
