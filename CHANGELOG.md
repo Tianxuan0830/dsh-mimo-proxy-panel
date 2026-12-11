@@ -5,6 +5,30 @@
 
 All notable changes are documented here. Chinese is the primary language; each entry carries an English summary.
 
+## [1.3.0] - 2026-12-11
+
+自定义音色之后直接试听：TTS 测试保留合成语音，参考音频也能一键播放。
+After customizing a voice, hear it right away: the TTS test keeps the synthesized audio and the reference sample plays back on demand.
+
+### 新增 / Added
+
+- **TTS 测试可试听**：`/v1/audio/speech` 的合成结果不再用完即弃——Host 把音频（≤8 MiB）以 base64 随测试结果返回，面板在结果下方渲染原生播放器，可直接试听并反复播放；超过上限时提示「音频过大，未返回试听」，失败时附上上游返回正文的前 2000 字符，真实错误不再只有一行 HTTP 状态码。
+  - *The TTS test now returns the synthesized audio (≤8 MiB, base64) and the panel renders a native player under the result, with an "audio too large" notice above the cap and the upstream's first 2000 error-body characters on failure.*
+- **参考音频试听**：新增 `GET /mimo-proxy/voice-sample-audio`，克隆参考音频区新增「试听」按钮，按需取回已存 WAV 播放（上传/删除后自动失效），没有样本时返回 404 `no-sample` 并给出可读文案。
+  - *New `GET /mimo-proxy/voice-sample-audio` plus a Play button on the reference-sample block: the stored WAV is fetched on demand, invalidated by upload/delete, and a missing sample answers 404 `no-sample` in readable prose.*
+- **改了就能测**：`tts-test` 接受配置卡的未保存草稿，只在白名单键（模型/格式/音色/风格指令/音色描述/智能润色/合成文本/语速）上覆盖已保存值，非法值逐键忽略，合并且只在内存中进行——绝不写盘、不影响 `panel.json`；参考音频仍只从磁盘读取。
+  - *The `tts-test` route accepts the config card's unsaved draft: whitelist-only keys overlay the saved values, invalid values are dropped per key, and the merge never touches disk — the reference sample still comes from `panel.json`'s directory file.*
+
+### 变更 / Changed
+
+- **测试按钮语义**：状态卡的「测试 TTS」改为携带配置卡当前可见值，刚改的模型/文本无需先保存即可测试；结果区在成功时显示播放器与试听提示，失败时显示上游错误详情。
+  - *Test TTS now sends the config card's visible values, so edits can be tested before Save; the result area shows the player with a playback hint on success and the upstream error detail on failure.*
+
+### 新增测试 / Tests
+
+- `test/host.test.mjs`：`tts-test` 草稿覆盖（voiceclone 无样本时本地拒绝，证明草稿生效）、非法草稿值被忽略且 `panel.json` 字节不变、`voice-sample-audio` 有样本返回 data URL / 无样本 404（共 9 项全通过）。
+  - *host.test.mjs covers the draft overlay, invalid-value dropping with an untouched `panel.json`, and `voice-sample-audio` with and without a stored sample (9 tests, all green).*
+
 ## [1.2.0] - 2026-12-11
 
 任意音频都能直接用作克隆参考音频与转写样本，不再因采样率/声道被拒。

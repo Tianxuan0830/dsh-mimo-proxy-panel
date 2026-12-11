@@ -53,6 +53,8 @@ const ASR_TIMEOUT_MS = 180000
 const MAX_BODY_BYTES = 64 * 1024
 /** Upload cap for the voiceclone reference sample (MiMo accepts up to 10 MB). */
 const MAX_SAMPLE_BYTES = 10 * 1024 * 1024
+/** Playback cap for the synthesized audio returned to the page (raw bytes). */
+const MAX_TTS_AUDIO_BYTES = 8 * 1024 * 1024
 
 /** This bundle's speech provider id: the recognizer that calls the embedded proxy. */
 const PROXY_PROVIDER_ID = 'mimo-proxy-asr'
@@ -262,6 +264,60 @@ function writePanelFile(patch) {
 }
 
 /**
+ * Validate one `panel.json` key against its expected shape. The save path
+ * rejects the whole patch on a bad value; the tts-test draft drops just
+ * that key — both read the same rules here so the two can never disagree.
+ * @param key - a key of PANEL_DEFAULTS.
+ * @param value - the raw value from the page.
+ * @returns `{ ok: true, value }` cleaned, or `{ ok: false, code, key }`.
+ */
+function cleanPanelValue(key, value) {
+  if (key === 'ttsModel') {
+    if (typeof value !== 'string' || !TTS_MODELS.includes(value)) return { ok: false, code: 'bad-value', key }
+    return { ok: true, value }
+  }
+  if (key === 'format') {
+    if (typeof value !== 'string' || !TTS_FORMATS.includes(value)) return { ok: false, code: 'bad-value', key }
+    return { ok: true, value }
+  }
+  if (key === 'voice') {
+    if (typeof value !== 'string' || value === '' || value.length > 4096) return { ok: false, code: 'bad-value', key }
+    return { ok: true, value }
+  }
+  if (key === 'voiceDesignPrompt') {
+    if (typeof value !== 'string' || value === '' || value.length > 2000) return { ok: false, code: 'bad-value', key }
+    return { ok: true, value }
+  }
+  if (key === 'instructions') {
+    if (typeof value !== 'string' || value.length > 2000) return { ok: false, code: 'bad-value', key }
+    return { ok: true, value }
+  }
+  if (key === 'optimizeTextPreview') {
+    if (typeof value !== 'boolean') return { ok: false, code: 'bad-value', key }
+    return { ok: true, value }
+  }
+  if (key === 'asrPrompt') {
+    if (typeof value !== 'string' || value.length > 1000) return { ok: false, code: 'bad-value', key }
+    return { ok: true, value }
+  }
+  if (key === 'asrLanguage') {
+    if (typeof value !== 'string' || !SPEECH_LANGUAGES.includes(value)) return { ok: false, code: 'bad-value', key }
+    return { ok: true, value }
+  }
+  if (key === 'speed') {
+    const n = Number(value)
+    if (!Number.isFinite(n) || n < 0.25 || n > 4) return { ok: false, code: 'bad-value', key }
+    return { ok: true, value: Math.round(n * 100) / 100 }
+  }
+  if (key === 'testText') {
+    if (typeof value !== 'string' || value.trim() === '' || value.length > 2000) return { ok: false, code: 'bad-value', key }
+    return { ok: true, value }
+  }
+  // No rule for this key yet: treat it like an unknown key and drop it.
+  return { ok: false, code: 'bad-value', key }
+}
+
+/**
  * Validate a config patch against the known shapes; unknown keys are
  * ignored so the page can send the whole draft back safely.
  * @param body - the parsed request body.
@@ -293,40 +349,42 @@ function validateConfig(body) {
   const panel = {}
   for (const [key, value] of Object.entries(rawPanel)) {
     if (!(key in PANEL_DEFAULTS)) continue
-    if (key === 'ttsModel') {
-      if (typeof value !== 'string' || !TTS_MODELS.includes(value)) return { code: 'bad-value', key }
-      panel[key] = value
-    } else if (key === 'format') {
-      if (typeof value !== 'string' || !TTS_FORMATS.includes(value)) return { code: 'bad-value', key }
-      panel[key] = value
-    } else if (key === 'voice') {
-      if (typeof value !== 'string' || value === '' || value.length > 4096) return { code: 'bad-value', key }
-      panel[key] = value
-    } else if (key === 'voiceDesignPrompt') {
-      if (typeof value !== 'string' || value === '' || value.length > 2000) return { code: 'bad-value', key }
-      panel[key] = value
-    } else if (key === 'instructions') {
-      if (typeof value !== 'string' || value.length > 2000) return { code: 'bad-value', key }
-      panel[key] = value
-    } else if (key === 'optimizeTextPreview') {
-      if (typeof value !== 'boolean') return { code: 'bad-value', key }
-      panel[key] = value
-    } else if (key === 'asrPrompt') {
-      if (typeof value !== 'string' || value.length > 1000) return { code: 'bad-value', key }
-      panel[key] = value
-    } else if (key === 'asrLanguage') {
-      if (typeof value !== 'string' || !SPEECH_LANGUAGES.includes(value)) return { code: 'bad-value', key }
-      panel[key] = value
-    } else if (key === 'speed') {
-      const n = Number(value)
-      if (!Number.isFinite(n) || n < 0.25 || n > 4) return { code: 'bad-value', key }
-      panel[key] = Math.round(n * 100) / 100
-    } else if (key === 'testText') {
-      if (typeof value !== 'string' || value.trim() === '' || value.length > 2000) return { code: 'bad-value', key }
-      panel[key] = value
-    }
+    const cleaned = cleanPanelValue(key, value)
+    if (cleaned.ok !== true) return { code: cleaned.code, key: cleaned.key }
+    panel[key] = cleaned.value
   }
   return { env, panel }
+}
+
+/** `panel.json` keys one unsaved test draft may override, never more. */
+const TTS_DRAFT_KEYS = [
+  'ttsModel',
+  'format',
+  'voice',
+  'instructions',
+  'voiceDesignPrompt',
+  'optimizeTextPreview',
+  'testText',
+  'speed',
+]
+
+/**
+ * Whitelist the page's unsaved TTS draft for a single test run: unknown or
+ * invalid keys are dropped instead of rejected, so a stale form never fails
+ * the test. The result is merged in memory only — panel.json is never
+ * written from here, and the reference sample still comes from disk.
+ * @param raw - `body.panel` of the tts-test request, or undefined.
+ * @returns a cleaned partial panel, possibly empty.
+ */
+function panelDraftOf(raw) {
+  const draft = {}
+  if (typeof raw !== 'object' || raw === null) return draft
+  for (const key of TTS_DRAFT_KEYS) {
+    if (!(key in raw)) continue
+    const cleaned = cleanPanelValue(key, raw[key])
+    if (cleaned.ok === true) draft[key] = cleaned.value
+  }
+  return draft
 }
 
 /**
@@ -451,7 +509,16 @@ function buildTtsBody(panel) {
   return body
 }
 
-/** POST one TTS request using the panel's saved defaults. */
+/**
+ * POST one TTS request with the saved defaults plus an optional draft
+ * override, and keep the synthesized audio so the page can play it back.
+ * A failed upstream reply carries its first 2000 characters as `detail`,
+ * because the real reason usually lives in the body, not the status code.
+ * @param base - proxy origin, e.g. `http://127.0.0.1:8787`.
+ * @param panel - saved panel merged with this test's draft values.
+ * @returns `{ ok, status, elapsedMs, bytes }` plus `audioBase64`/`contentType`,
+ *   `audioOmitted: true` when the audio is too large, or `detail` on failure.
+ */
 async function runTtsSmokeTest(base, panel) {
   const started = Date.now()
   const body = buildTtsBody(panel)
@@ -475,8 +542,37 @@ async function runTtsSmokeTest(base, panel) {
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(TTS_TIMEOUT_MS),
     })
-    const bytes = (await response.arrayBuffer()).byteLength
-    return { ok: response.ok, status: response.status, elapsedMs: Date.now() - started, bytes }
+    const bytes = Buffer.from(await response.arrayBuffer())
+    const elapsedMs = Date.now() - started
+    if (!response.ok) {
+      return {
+        ok: false,
+        status: response.status,
+        elapsedMs,
+        bytes: bytes.length,
+        detail: bytes.toString('utf8').slice(0, 2000),
+      }
+    }
+    if (bytes.length === 0) {
+      // Nothing came back to play; the status line still reports the trip.
+      return { ok: true, status: response.status, elapsedMs, bytes: 0 }
+    }
+    if (bytes.length > MAX_TTS_AUDIO_BYTES) {
+      // Base64 would bloat the JSON far past the browser's comfort zone.
+      return { ok: true, status: response.status, elapsedMs, bytes: bytes.length, audioOmitted: true }
+    }
+    const declared = response.headers.get('content-type')
+    const contentType = declared !== null && declared.trim() !== ''
+      ? declared.trim()
+      : (panel.format === 'wav' ? 'audio/wav' : 'audio/mpeg')
+    return {
+      ok: true,
+      status: response.status,
+      elapsedMs,
+      bytes: bytes.length,
+      audioBase64: bytes.toString('base64'),
+      contentType,
+    }
   } catch (error) {
     return {
       ok: false,
@@ -925,7 +1021,11 @@ export function apply(ctx) {
           sendJson(res, 409, { ok: false, message: 'not-running' })
           return
         }
-        sendJson(res, 200, await runTtsSmokeTest(target.base, readPanelFile()))
+        // The page sends its unsaved draft so "changed but not saved" tests
+        // what the user actually sees. Only whitelisted keys are honoured
+        // and the merge stays in memory: panel.json is never written here.
+        const panel = { ...readPanelFile(), ...panelDraftOf(body.panel) }
+        sendJson(res, 200, await runTtsSmokeTest(target.base, panel))
         return
       }
       if (req.method === 'GET' && action === 'voice-sample') {
@@ -941,6 +1041,17 @@ export function apply(ctx) {
           bytes: Number(stat.sampleBytes) || 0,
           name: typeof stat.sampleName === 'string' ? stat.sampleName : '',
         })
+        return
+      }
+      if (req.method === 'GET' && action === 'voice-sample-audio') {
+        // Same handler (same fence and origin checks) as every route above;
+        // the page needs the bytes only to build a local <audio> source.
+        const dataUrl = readSampleDataUrl()
+        if (dataUrl === null) {
+          sendJson(res, 404, { ok: false, message: 'no-sample' })
+          return
+        }
+        sendJson(res, 200, { ok: true, dataUrl })
         return
       }
       if (req.method === 'POST' && action === 'voice-sample') {
@@ -1031,7 +1142,7 @@ export function apply(ctx) {
         sendJson(res, result.ok ? 200 : (result.status === 409 ? 409 : 502), result)
         return
       }
-      if (action === 'state' || action === 'speech-input' || action === 'voice-sample') {
+      if (action === 'state' || action === 'speech-input' || action === 'voice-sample' || action === 'voice-sample-audio') {
         sendMethodNotAllowed(res, action === 'voice-sample' ? 'GET, POST, DELETE' : 'GET')
         return
       }

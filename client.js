@@ -188,6 +188,13 @@ window.__ModuleLoader__.load({
       langCluster: 'Cluster-dependent',
       ttsNeedsSample: 'The TTS test needs a reference WAV — upload one in the fields above.',
       ttsNeedsDescription: 'The TTS test needs a voice description — write one above.',
+      ttsDetail: 'Upstream reply: {detail}',
+      ttsPlayHint: 'Synthesized audio is ready — play it below.',
+      ttsAudioOmitted: 'The audio was too large to return for playback.',
+      playSample: 'Play sample',
+      busySamplePlay: 'Loading sample…',
+      samplePlayFailed: 'Could not play the reference audio: {error}',
+      'codeNo-sample': 'no reference audio is stored yet',
     };
 
     /** Simplified Chinese copy, key-checked against English. */
@@ -330,6 +337,13 @@ window.__ModuleLoader__.load({
       langCluster: '随集群',
       ttsNeedsSample: 'TTS 测试需要参考 WAV——请先在上方字段区上传。',
       ttsNeedsDescription: 'TTS 测试需要音色描述——请先在上方填写。',
+      ttsDetail: '上游返回：{detail}',
+      ttsPlayHint: '合成音频已就绪，可在下方播放器试听。',
+      ttsAudioOmitted: '音频过大，未返回试听。',
+      playSample: '试听',
+      busySamplePlay: '取样中…',
+      samplePlayFailed: '试听参考音频失败：{error}',
+      'codeNo-sample': '尚未保存参考音频',
     };
 
     /** Fill `{name}` placeholders without pulling in a template library. */
@@ -348,6 +362,20 @@ window.__ModuleLoader__.load({
         binary += String.fromCharCode.apply(null, bytes.subarray(i, i + CHUNK));
       }
       return btoa(binary);
+    };
+
+    /**
+     * Turn the Host's base64 audio into an object URL for the native player.
+     * `atob` decodes in one call, so no chunking is needed on this path.
+     * @param base64 - raw base64 text, no `data:` prefix.
+     * @param type - MIME type the Host reported for the audio.
+     * @returns an object URL the caller must revoke when it is done.
+     */
+    const makeAudioUrl = (base64, type) => {
+      const binary = atob(base64);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+      return URL.createObjectURL(new Blob([bytes], { type: type || 'audio/mpeg' }));
     };
 
     /** The one sample rate MiMo speech accepts; the browser resamples to it. */
@@ -511,6 +539,8 @@ window.__ModuleLoader__.load({
 .mpp-guideBody { display: flex; flex-direction: column; gap: 6px; padding-top: 6px; }
 .mpp-guideBody .mpp-note { white-space: pre-line; color: var(--dsw-alias-label-secondary); }
 .mpp-saveRow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.mpp-audio { box-sizing: border-box; width: 100%; max-width: 100%; min-width: 0; height: 36px; color: var(--dsw-alias-label-primary); accent-color: var(--dsw-alias-state-business-primary); background: transparent; }
+.mpp-detail { white-space: pre-wrap; word-break: break-all; }
 @media (hover: hover) {
   .mppPrimary:hover:not(:disabled) { background: var(--dsw-alias-button-primary-hover); }
   .mppSecondary:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover-solid); }
@@ -594,6 +624,10 @@ window.__ModuleLoader__.load({
       const [sample, setSample] = useState(null);
       const [busy, setBusy] = useState(false);
       const [notice, setNotice] = useState(null);
+      // The playback source is fetched on demand: the stored WAV stays off
+      // the page until the user actually asks to hear it.
+      const [playBusy, setPlayBusy] = useState(false);
+      const [playUrl, setPlayUrl] = useState(null);
       const fileInput = React.useRef(null);
 
       const load = useCallback(async () => {
@@ -635,6 +669,8 @@ window.__ModuleLoader__.load({
             return;
           }
           setSample({ present: true, bytes: body.bytes, name: body.name });
+          // A fresh upload invalidates whatever the player still holds.
+          setPlayUrl(null);
           const saved = fill(t('sampleSaved'), { seconds: Math.round((body.seconds ?? 0) * 10) / 10 });
           const didConvert = converted || body.converted === true;
           const source = body.source ?? null;
@@ -662,11 +698,32 @@ window.__ModuleLoader__.load({
             return;
           }
           setSample({ present: false, bytes: 0, name: '' });
+          setPlayUrl(null);
           setNotice({ ok: true, text: t('sampleDeleted') });
         } catch (error) {
           setNotice({ ok: false, text: fill(t('sampleBadFile'), { error: error instanceof Error ? error.message : String(error) }) });
         } finally {
           setBusy(false);
+        }
+      }, [t]);
+
+      /** Fetch the stored WAV and keep it as the local player's source. */
+      const play = useCallback(async () => {
+        setPlayBusy(true);
+        setNotice(null);
+        try {
+          const response = await fetch(`${ROUTE}/voice-sample-audio`, { cache: 'no-store' });
+          const body = await response.json().catch(() => null);
+          if (body === null || body.ok !== true || typeof body.dataUrl !== 'string') {
+            const error = typeof body?.message === 'string' ? describeCode(t, body.message) : `HTTP ${response.status}`;
+            setNotice({ ok: false, text: fill(t('samplePlayFailed'), { error }) });
+            return;
+          }
+          setPlayUrl(body.dataUrl);
+        } catch (error) {
+          setNotice({ ok: false, text: fill(t('samplePlayFailed'), { error: error instanceof Error ? error.message : String(error) }) });
+        } finally {
+          setPlayBusy(false);
         }
       }, [t]);
 
@@ -696,7 +753,19 @@ window.__ModuleLoader__.load({
               className: 'mpp-btn mppSecondary',
               disabled: busy || sample?.present !== true,
               onClick: () => { void remove(); },
-            }, t('deleteSample')))),
+            }, t('deleteSample')),
+            h('button', {
+              type: 'button',
+              className: 'mpp-btn mppSecondary',
+              disabled: busy || playBusy || sample?.present !== true,
+              onClick: () => { void play(); },
+            }, playBusy ? t('busySamplePlay') : t('playSample')))),
+        playUrl === null ? null : h('audio', {
+          className: 'mpp-audio',
+          controls: true,
+          preload: 'auto',
+          src: playUrl,
+        }),
         notice === null ? null : h('p', {
           className: `mpp-note ${notice.ok ? 'mppOk' : 'mppErr'}`,
           role: notice.ok ? 'status' : 'alert',
@@ -709,10 +778,12 @@ window.__ModuleLoader__.load({
      * instructions, voice description, reference sample — each with its own
      * usage guide, loaded from and saved back to the Host.
      * @param props - `t` from the settings renderer and `onSaved` to refresh
-     *   the state card after a save that may have restarted the proxy.
+     *   the state card after a save that may have restarted the proxy, plus
+     *   `onDraftChange` which hands the visible TTS values to the page so the
+     *   Test TTS button can test unsaved edits.
      * @returns the card element, or null while the form has not loaded.
      */
-    function ConfigCard({ t, onSaved }) {
+    function ConfigCard({ t, onSaved, onDraftChange }) {
       const [draft, setDraft] = useState(null);
       const [voices, setVoices] = useState([]);
       const [loadError, setLoadError] = useState(null);
@@ -734,6 +805,12 @@ window.__ModuleLoader__.load({
       }, []);
 
       useEffect(() => { void load(); }, [load]);
+
+      // Mirror the visible TTS fields upward: the page must test exactly what
+      // is on screen, saved or not, and a re-load simply refreshes the copy.
+      useEffect(() => {
+        if (onDraftChange !== undefined) onDraftChange(draft === null ? null : draft.panel);
+      }, [draft, onDraftChange]);
 
       const setEnv = useCallback((key, value) => {
         setDraft((current) => (current === null ? current : { ...current, env: { ...current.env, [key]: value } }));
@@ -1159,6 +1236,10 @@ window.__ModuleLoader__.load({
       const [busy, setBusy] = useState(null);
       const [notice, setNotice] = useState(null);
       const [tts, setTts] = useState(null);
+      // The config card's unsaved TTS fields, mirrored here so a test run
+      // reflects the form even before Save.
+      const [panelDraft, setPanelDraft] = useState(null);
+      const [ttsUrl, setTtsUrl] = useState(null);
 
       const load = useCallback(async () => {
         try {
@@ -1183,7 +1264,9 @@ window.__ModuleLoader__.load({
           const response = await fetch(`${ROUTE}/${action}`, {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
-            body: '{}',
+            // The TTS test carries the visible draft so unsaved edits are
+            // what actually gets synthesized; other actions send nothing.
+            body: JSON.stringify(action === 'tts-test' && panelDraft !== null ? { panel: panelDraft } : {}),
           });
           const body = await response.json().catch(() => null);
           if (body === null) throw new Error(`HTTP ${response.status}`);
@@ -1200,7 +1283,20 @@ window.__ModuleLoader__.load({
         } finally {
           setBusy(null);
         }
-      }, [t]);
+      }, [t, panelDraft]);
+
+      // Every fresh result needs its own object URL; the previous one is
+      // revoked when the next test starts or the section unmounts, so no
+      // synthesized audio ever leaks.
+      useEffect(() => {
+        if (typeof tts?.audioBase64 !== 'string') {
+          setTtsUrl(null);
+          return undefined;
+        }
+        const url = makeAudioUrl(tts.audioBase64, tts.contentType);
+        setTtsUrl(url);
+        return () => URL.revokeObjectURL(url);
+      }, [tts]);
 
       const runRefresh = useCallback(async () => {
         setBusy('refresh');
@@ -1286,7 +1382,20 @@ window.__ModuleLoader__.load({
                 : tts.ok
                   ? fill(t('ttsOk'), { status: tts.status, ms: tts.elapsedMs, bytes: tts.bytes })
                   : fill(t('ttsFailed'), { status: tts.status })),
-        h(ConfigCard, { t, onSaved: load }),
+        // The upstream's own error body, when it sent one: a bare HTTP code
+        // rarely says which field or credential was wrong.
+        typeof tts?.detail === 'string' && tts.detail !== ''
+          ? h('p', { className: 'mpp-note mppErr mpp-detail', role: 'alert' }, fill(t('ttsDetail'), { detail: tts.detail }))
+          : null,
+        ttsUrl === null ? null : h('audio', {
+          className: 'mpp-audio',
+          controls: true,
+          preload: 'auto',
+          src: ttsUrl,
+        }),
+        tts?.ok === true && ttsUrl !== null ? h('p', { className: 'mpp-empty' }, t('ttsPlayHint')) : null,
+        tts?.audioOmitted === true ? h('p', { className: 'mpp-note mppWarn' }, t('ttsAudioOmitted')) : null,
+        h(ConfigCard, { t, onSaved: load, onDraftChange: setPanelDraft }),
         h(VoiceInputCard, { t }));
     }
 

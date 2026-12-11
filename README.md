@@ -16,9 +16,9 @@
 - **启停**：一键启动/停止内置代理（你自己启动的外部进程永远不会被误停）；
 - **配置**：在线编辑代理设置（API Key、上游地址、端口、超时、日志）与 `panel.json`（TTS 测试默认值），Key/上游/超时保存即生效；
 - **接入语音输入**：向 DSH 的 `ctx.speechToText` 注册 `mimo-proxy-asr` 识别器，可一键设为默认识别器；
-- **TTS 冒烟测试**：按所选模型的规范组装请求，在线试听并显示耗时与字节数。
+- **TTS 冒烟测试**：按所选模型的规范组装请求，用配置卡当前可见值（无需先保存）发起测试，显示耗时与字节数，并在结果下方**直接播放合成语音试听**；失败时附带上游返回的错误详情。
 
-**English:** A self-contained DSH settings-page bundle: the OpenAI-compatible MiMo voice proxy runs inside the plugin (health, models, start/stop), its settings and per-model TTS inputs are edited online, an `mimo-proxy-asr` provider is registered into DSH voice input, and per-model TTS smoke tests run against the built-in proxy.
+**English:** A self-contained DSH settings-page bundle: the OpenAI-compatible MiMo voice proxy runs inside the plugin (health, models, start/stop), its settings and per-model TTS inputs are edited online, an `mimo-proxy-asr` provider is registered into DSH voice input, and per-model TTS smoke tests run against the built-in proxy and play their synthesized audio back in the page.
 
 ---
 
@@ -52,10 +52,14 @@
 | 模型 | 输入界面 | 说明 |
 |---|---|---|
 | `mimo-v2.5-tts` | **预置音色选择器** | 内置手册 9 项音色表，并与在线 `/v1/audio/voices` 合并，选项标注语言·性别 |
-| `mimo-v2.5-tts-voiceclone` | **参考音频上传区** | 上传/删除克隆参考音频（WAV/MP3/M4A/OGG/FLAC，≤10 MB）；任意采样率与声道数都会自动转成 16 kHz 单声道，试听测试会自动改用所存样本 |
+| `mimo-v2.5-tts-voiceclone` | **参考音频上传区** | 上传/删除/试听克隆参考音频（WAV/MP3/M4A/OGG/FLAC，≤10 MB）；任意采样率与声道数都会自动转成 16 kHz 单声道，点「试听」即可播放已存样本，TTS 测试会自动改用所存样本 |
 | `mimo-v2.5-tts-voicedesign` | **音色描述文本域** | 填写自然语言音色描述，附「智能润色文本预览」开关 |
 
 三个模型共用：风格指令（`instructions`）、合成文本、语速（`speed`）、音频格式；每个模型配折叠的**「该模型的自定义方式」**使用说明（转录自 `mimo-openai-proxy` README 第 4 章）。
+
+**TTS 测试与试听**：状态卡的「测试 TTS」直接使用配置卡里当前可见的值（**无需先保存**），Host 保留合成出的音频（≤8 MiB）并在结果下方渲染播放器，可直接试听、反复播放；超过上限时提示「音频过大，未返回试听」，失败时显示上游返回的错误详情。参考音频区的「试听」按钮则按需取回已存 WAV 播放，上传或删除后自动失效。
+
+**English:** The TTS test uses the config card's visible values (no Save needed), keeps the synthesized audio and renders a native player under the result for instant playback; oversized audio is reported instead, and failures carry the upstream's error detail. The reference-sample block's Play button fetches the stored WAV on demand.
 
 **English:** The TTS card switches its inputs with the selected model — preset voice picker / voiceclone reference-sample uploader / voicedesign description with a polish toggle — sharing instructions, text, speed and format, each with a collapsed usage guide.
 
@@ -157,10 +161,11 @@ New-Item -ItemType SymbolicLink `
 3. **配置卡**：
    - *代理设置*：填入 MiMo API Key 与上游地址 → 保存（托管代理自动重启）；
    - *TTS 模型输入*：选模型 → 按界面提示填该项输入 → 设测试文本/语速/格式 → 保存；
-4. **语音输入卡**：把默认识别器切到 `mimo-proxy-asr`，点「ASR 测试」验证转写链路；
-5. 回到对话页，使用 DSH 的语音输入按钮开始说话。
+4. **试听**：改完直接点状态卡的「测试 TTS」（无需先保存），合成语音会在结果下方的播放器里直接播出；音色复刻模式下还可点参考音频区的「试听」检查样本本身；
+5. **语音输入卡**：把默认识别器切到 `mimo-proxy-asr`，点「ASR 测试」验证转写链路；
+6. 回到对话页，使用 DSH 的语音输入按钮开始说话。
 
-**English:** Open Settings → MiMo voice proxy, start the proxy, save your API key, pick a TTS model and fill its inputs, switch the default ASR provider to `mimo-proxy-asr`, then use DSH's voice input.
+**English:** Open Settings → MiMo voice proxy, start the proxy, save your API key, pick a TTS model and fill its inputs, press Test TTS to hear the synthesized audio without saving first (and Play to audition the reference sample), switch the default ASR provider to `mimo-proxy-asr`, then use DSH's voice input.
 
 ---
 
@@ -175,6 +180,7 @@ New-Item -ItemType SymbolicLink `
 | 2026-12-09 | **发布 v1.0.0**：建立 GitHub 仓库，补齐 README / CHANGELOG / Release | Published v1.0.0 with README, CHANGELOG and GitHub Release |
 | 2026-12-09 | **发布 npm**：`@tianxuan/dsh-mimo-proxy-panel`（MIT），改名同步本地 profile | Published `@tianxuan/dsh-mimo-proxy-panel` to npm (MIT), renamed local profile link |
 | 2026-12-10 | **发布 v1.1.0**：代理内嵌进插件、一键安装即用；修复 client 模块注册名（Failed to load plugins 根因）、去除写死路径、配置跨平台化并自动迁移 | v1.1.0: self-contained embedded proxy — one-click install, fixed the client module id, portable data dir with automatic migration |
+| 2026-12-11 | **发布 v1.3.0**：TTS 测试可试听合成语音（携带未保存草稿）、参考音频一键试听、失败显示上游错误详情 | v1.3.0: playable TTS tests with unsaved-draft support, reference-sample playback, upstream error detail |
 
 > 完整变更记录见 [CHANGELOG.md](CHANGELOG.md)。Complete changes: see [CHANGELOG.md](CHANGELOG.md).
 

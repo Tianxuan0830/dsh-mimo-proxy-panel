@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "MiMo voice proxy",
-    "description": "Self-contained MiMo voice proxy: the OpenAI-compatible ASR/TTS proxy for the Xiaomi MiMo models runs inside the bundle and starts automatically — nothing else to install. Reachability, health, model list, start/stop, a TTS smoke test, and an editor for the API key, upstream and port (key/upstream/timeout apply instantly). Its TTS section switches its inputs per selected model (preset voice / voice clone / voice design) and carries a per-model customization guide.",
+    "description": "Self-contained MiMo voice proxy: the OpenAI-compatible ASR/TTS proxy for the Xiaomi MiMo models runs inside the bundle and starts automatically — nothing else to install. Reachability, health, model list, start/stop, a TTS smoke test whose synthesized audio plays back in the page (and whose inputs are the unsaved form values), plus a reference-sample player, and an editor for the API key, upstream and port (key/upstream/timeout apply instantly). Its TTS section switches its inputs per selected model (preset voice / voice clone / voice design) and carries a per-model customization guide.",
     "detail": "docs/DETAIL.md"
   }
 }

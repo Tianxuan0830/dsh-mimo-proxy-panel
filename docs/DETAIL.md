@@ -19,13 +19,25 @@ no separate checkout, process, or runtime.
 - **Start / Stop proxy** — starts or stops the built-in proxy. Refuses to
   start when the port already belongs to another process. A port edit
   rebinds the listener with the new settings.
-- **Test TTS** — sends the saved synthesis text through `/v1/audio/speech`
+- **Test TTS** — sends the synthesis text through `/v1/audio/speech`
   assembled the way the selected model's manual prescribes (preset voice for
   `mimo-v2.5-tts`, the stored reference sample for `-voiceclone`, the voice
   description plus the optional text-polish flag for `-voicedesign`) and
-  reports the HTTP status, elapsed time, and byte count. A missing
-  model-specific input is refused before any request is sent, with a hint
-  pointing at the field that needs it.
+  reports the HTTP status, elapsed time, and byte count. The request carries
+  the config card's current, possibly unsaved values: a whitelist of panel
+  keys overlays the saved ones in memory only — nothing is written back to
+  `panel.json`, and the reference sample still comes from disk. The
+  synthesized audio is kept (up to 8 MiB) and played back in a native
+  `<audio>` player right under the result; larger audio is reported as
+  omitted, and a failed reply includes the first 2000 characters of the
+  upstream's error body as readable detail. A missing model-specific input
+  is refused before any request is sent, with a hint pointing at the field
+  that needs it.
+- **Play reference sample** — the voiceclone block's Play button fetches
+  `GET /mimo-proxy/voice-sample-audio` on demand and feeds the returned WAV
+  data URL to the same player style; a missing sample answers 404
+  `no-sample`, rendered as readable prose. Uploading or deleting the sample
+  clears the held source.
 - **Refresh** — re-reads the live state.
 - **Configuration** — an editable form backed by two files in the plugin's
   data directory:

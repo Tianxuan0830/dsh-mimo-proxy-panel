@@ -110,6 +110,13 @@ test('voice-sample accepts 44.1 kHz stereo and stores 16 kHz mono', async () => 
   assert.equal(listed.present, true)
   assert.equal(listed.bytes, stored.length)
   assert.equal(listed.name, 'phone-recording.wav')
+
+  // The playback route hands the same bytes back as a data URL.
+  const playable = await fetch(`${base}/voice-sample-audio`)
+  assert.equal(playable.status, 200)
+  const playableBody = await playable.json()
+  assert.equal(playableBody.ok, true)
+  assert.match(playableBody.dataUrl, /^data:audio\/wav;base64,/)
 })
 
 test('voice-sample rejects a non-WAV payload with a readable code', async () => {
@@ -187,8 +194,9 @@ test('asr-test normalizes first and reports proxy failures', async () => {
 })
 
 test('tts-test refuses missing model input without hitting the network', async () => {
-  // panel.json is empty, so the default model is a preset voice: the request is
-  // attempted but the bundled server answers 200 with an empty body.
+  // panel.json is empty, so the default model is a preset voice: the request
+  // is attempted, and on this throwaway server the /v1 path falls through to
+  // the plugin's own handler, which answers 404 with a JSON body.
   const response = await fetch(`${base}/tts-test`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -197,4 +205,45 @@ test('tts-test refuses missing model input without hitting the network', async (
   assert.equal(response.status, 200)
   const body = await response.json()
   assert.equal(typeof body.ok, 'boolean')
+})
+
+test('tts-test overlays the unsaved draft without touching panel.json', async () => {
+  const post = (payload) => fetch(`${base}/tts-test`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+
+  // No draft: the saved panel is used, and the bundled server's empty 200
+  // body leaves nothing to play back.
+  // No draft: the saved panel is used. On this throwaway server the /v1
+  // path falls through to the plugin's own handler, so the reply is a 404
+  // whose JSON body the smoke test now surfaces as `detail`.
+  const plain = await (await post({})).json()
+  assert.equal(plain.ok, false)
+  assert.equal(plain.status, 404)
+  assert.match(plain.detail, /not-found/)
+
+  // A draft that switches to voiceclone proves the overlay is applied: the
+  // reference sample was deleted above, so the Host refuses locally.
+  const cloned = await (await post({ panel: { ttsModel: 'mimo-v2.5-tts-voiceclone', format: 'wav' } })).json()
+  assert.equal(cloned.ok, false)
+  assert.equal(cloned.error, 'reference-sample-missing')
+
+  // Invalid draft values are dropped rather than rejected — the request is
+  // still sent (404 here, never 400 `bad-value`) — and the merge stays in
+  // memory: panel.json must be byte-identical afterwards.
+  const before = readFileSync(join(dataDir, 'panel.json'), 'utf8')
+  const dropped = await (await post({ panel: { ttsModel: 'nope', speed: 99, testText: '', asrPrompt: 'x' } })).json()
+  assert.equal(dropped.status, 404)
+  assert.notEqual(dropped.message, 'bad-value')
+  assert.equal(readFileSync(join(dataDir, 'panel.json'), 'utf8'), before)
+})
+
+test('voice-sample-audio answers 404 while no sample is stored', async () => {
+  const response = await fetch(`${base}/voice-sample-audio`)
+  assert.equal(response.status, 404)
+  const body = await response.json()
+  assert.equal(body.ok, false)
+  assert.equal(body.message, 'no-sample')
 })
